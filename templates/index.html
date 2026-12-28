@@ -1981,15 +1981,51 @@
 
   /* ---------- Cancel Entry ---------- */
   function renderCancel() {
+    cancelLab = {};
     $('page').innerHTML = header('Cancel Entry', 'Cancel a work order with a reason') + filterBar('cancel', { project: 1, type: 1 }) + '<div id="flist">' + cancelListHtml() + '</div>';
+  }
+  // Read-only labour view inside each Cancel Entry card (state: woId -> { open, lines }).
+  var cancelLab = {};
+  function cancelLabourHtml(r) {
+    var st = cancelLab[r.woId];
+    if (!st || !st.open) return '';
+    if (st.lines === 'error') return '<div class="msg error" style="margin:0 18px 14px;">Could not load the labour lines. Please try again.</div>';
+    if (!st.lines) return '<div class="lab-empty" style="margin:0 18px 14px;">Loading labour...</div>';
+    var total = st.lines.reduce(function (sum, l) { return sum + (Number(l.total) || 0); }, 0);
+    var td = function (v) { return '<td>' + esc(v) + '</td>'; };
+    return '<div style="padding:0 18px 16px;"><div class="lab-table-wrap"><table class="lab-table"><tr>' +
+      ['Labour ID', 'Labour', 'UOM', 'Qty', 'Rate', 'Base', 'GST %', 'Tax', 'Total', 'Task Allocation'].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' +
+      (st.lines.map(function (l) {
+        return '<tr>' + [l.labourId, l.labour, l.uom, l.qty, l.rate, l.base, l.gst, l.tax, l.total].map(td).join('') +
+          '<td>' + (l.taskAllocation ? esc(l.taskAllocation) : '<span class="restricted-note">Pending</span>') + '</td></tr>';
+      }).join('') || '<tr><td colspan="10"><div class="lab-empty">No labour entries for this WO</div></td></tr>') +
+      '</table></div><div class="lab-total"><span>Total: <b style="font-size:18px;">&#8377;' + total.toLocaleString('en-IN') + '</b></span></div></div>';
+  }
+  function toggleCancelLabour(woId) {
+    var st = cancelLab[woId] || (cancelLab[woId] = { open: false, lines: null });
+    st.open = !st.open;
+    if (st.open && !st.lines) {
+      call('woAppGetLabour', woId, function (lines) {
+        st.lines = lines || [];
+        if (currentPage === 'cancelEntry' && $('flist')) $('flist').innerHTML = cancelListHtml();
+      }, function () {
+        st.lines = 'error';
+        if (currentPage === 'cancelEntry' && $('flist')) $('flist').innerHTML = cancelListHtml();
+      });
+    }
+    $('flist').innerHTML = cancelListHtml();
   }
   function cancelListHtml() {
     var list = D.requests.filter(function (r) { return fltMatch(r, FLT.cancel); });
     return '<div class="flt-count">' + list.length + ' work order' + (list.length === 1 ? '' : 's') + '</div>' +
       (list.slice(0, 100).map(function (r) {
+        var open = cancelLab[r.woId] && cancelLab[r.woId].open;
         return '<div class="req-card' + (r.cancelled ? ' is-cancelled' : '') + '"><div class="req-header" style="cursor:default;"><div>' + cardHead(r) +
           (r.cancelled ? '<div class="req-sub">Cancelled by ' + esc(r.cancelledBy) + ' · ' + esc(r.cancelledAt) + ' · Reason: ' + esc(r.cancelReason) + '</div>' : '') + '</div>' +
-          (r.canCancel ? '<button class="btn small danger" onclick="openCancel(' + Number(r.woId) + ')">Cancel Entry</button>' : '') + '</div></div>';
+          '<div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">' +
+          '<button class="btn small outline" onclick="toggleCancelLabour(' + Number(r.woId) + ')">' + (open ? 'Hide Labour' : 'View Labour') + '</button>' +
+          (r.canCancel ? '<button class="btn small danger" onclick="openCancel(' + Number(r.woId) + ')">Cancel Entry</button>' : '') +
+          '</div></div>' + cancelLabourHtml(r) + '</div>';
       }).join('') || '<div class="empty-state">No matching requests.</div>');
   }
   function openCancel(woId) {
