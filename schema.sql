@@ -169,8 +169,8 @@ alter table wo_labour          enable row level security;
 -- One function used by the ongoing Google Apps Script sync (service_role key).
 -- p is a JSON object; every key is optional:
 --   people         [{name, email}]
---   contractors    ["Name", ...]      (Contractor Master tab)
---   tasks          ["Task", ...]      (Task Master tab)
+--   contractors    ["Name", ...]      (Contractor Master tab; stored in CAPITAL letters)
+--   tasks          ["Task", ...]      (Task Master tab; stored in CAPITAL letters)
 --   labours        ["Labour", ...]    (Labour Master tab)
 --   stage_config   [{stage_order, stage_key, stage_name, types, all_projects, projects:{...}}]
 --   access_control [{access_types, projects, stage_keys, types, notes, names_emails}]
@@ -202,7 +202,7 @@ begin
 
   if p ? 'contractors' then
     insert into wo_masters (master, name, source)
-    select 'contractor', v, 'sheet' from (select distinct btrim(v) as v from jsonb_array_elements_text(p -> 'contractors') as v) d
+    select 'contractor', v, 'sheet' from (select distinct upper(regexp_replace(btrim(v), '\s+', ' ', 'g')) as v from jsonb_array_elements_text(p -> 'contractors') as v) d
     where v <> ''
     on conflict (master, lower(name)) do nothing;
     get diagnostics n_con = row_count;
@@ -210,7 +210,7 @@ begin
 
   if p ? 'tasks' then
     insert into wo_masters (master, name, source)
-    select 'task', v, 'sheet' from (select distinct btrim(v) as v from jsonb_array_elements_text(p -> 'tasks') as v) d
+    select 'task', v, 'sheet' from (select distinct upper(regexp_replace(btrim(v), '\s+', ' ', 'g')) as v from jsonb_array_elements_text(p -> 'tasks') as v) d
     where v <> ''
     on conflict (master, lower(name)) do nothing;
     get diagnostics n_task = row_count;

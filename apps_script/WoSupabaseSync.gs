@@ -488,9 +488,41 @@ function WoSync_pushMasters_() {
 function WoSync_onEdit(e) {
   try {
     var name = e.range.getSheet().getName();
+    if ((name === WoSync_MASTER_TABS.contractor || name === WoSync_MASTER_TABS.task) &&
+        e.range.getColumn() <= 1 && e.range.getLastColumn() >= 1 && e.range.getLastRow() >= 2) {
+      WoSync_capsMasterNames_(e);
+    }
     var watched = [WOAPP_SHEET.PEOPLE, WOAPP_SHEET.CONFIG, WOAPP_SHEET.ACCESS].concat(Object.keys(WoSync_MASTER_TABS).map(function (k) { return WoSync_MASTER_TABS[k]; }));
     if (watched.indexOf(name) !== -1) PropertiesService.getScriptProperties().setProperty('WO_SYNC_MASTERS_DIRTY', '1');
   } catch (err) { /* ignore */ }
+}
+
+/**
+ * Contractor Master and Task Master: names are kept in CAPITAL letters with single spaces.
+ * Only the cells that were just edited (column A) are changed; formula cells are never touched.
+ * A name that already exists elsewhere in the tab is reported with a toast and left as it is.
+ */
+function WoSync_capsMasterNames_(e) {
+  var sh = e.range.getSheet();
+  var r1 = Math.max(e.range.getRow(), 2), r2 = Math.min(e.range.getLastRow(), r1 + 499);
+  var rng = sh.getRange(r1, 1, r2 - r1 + 1, 1);
+  var values = rng.getValues(), formulas = rng.getFormulas();
+  var all = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues();
+  var count = {};
+  all.forEach(function (r) {
+    var k = String(r[0]).replace(/\s+/g, ' ').trim().toUpperCase();
+    if (k) count[k] = (count[k] || 0) + 1;
+  });
+  var duplicates = [];
+  for (var i = 0; i < values.length; i++) {
+    if (formulas[i][0] || typeof values[i][0] !== 'string') continue;
+    var fixed = values[i][0].replace(/\s+/g, ' ').trim().toUpperCase();
+    if (fixed !== values[i][0]) sh.getRange(r1 + i, 1).setValue(fixed);
+    if (fixed && count[fixed] > 1) duplicates.push(fixed);
+  }
+  if (duplicates.length && e.source) {
+    e.source.toast('Already in this master: ' + duplicates.slice(0, 3).join(', ') + (duplicates.length > 3 ? ' ...' : '') + '. Duplicates are ignored by the app.', 'Duplicate name', 10);
+  }
 }
 
 function WoSync_flushMastersIfDirty_() {

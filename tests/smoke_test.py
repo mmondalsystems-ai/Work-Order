@@ -54,6 +54,13 @@ def rpc(sql, *params):
         return cur.fetchone()
 
 
+def rpc_rows(sql, *params):
+    with db.connection() as conn:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
 def seed():
     # the Stage Config rows are taken from the real seed in Setup.gs
     text = (ROOT / "gas_source" / "Setup.gs").read_text(encoding="utf-8")
@@ -117,7 +124,7 @@ def main():
     check(r1 == {"woId": 1}, "first WO gets ID 1")
     d = L.woAppGetData(ADMIN, "")
     w = [x for x in d["requests"] if x["woId"] == 1][0]
-    check(w["contractor"] == "ABC Constructions" and w["advancePct"] == "10%" and w["validTill"] == "31-Mar-2027", "master spelling, % and date display")
+    check(w["contractor"] == "ABC CONSTRUCTIONS" and w["advancePct"] == "10%" and w["validTill"] == "31-Mar-2027", "master spelling, % and date display")
     check(set(w["stages"]) == {"approval", "approval2", "task", "wbs", "highrise", "siteVer", "sbCheck", "finalVer",
                                "advance", "print", "sentSite", "returned", "file"} - {"finalVer", "advance", "print", "sentSite", "returned", "file"} | {"finalVer", "advance", "print", "sentSite", "returned", "file"},
           "SITE WO has the SITE stages only")
@@ -177,9 +184,9 @@ def main():
     r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {ids[0]: "plastering", ids[1]: "Tiling"}})
     check(r["success"], "task allocation with a different task per line")
     lab = L.woAppGetLabour(ADMIN, 1)
-    check([l["taskAllocation"] for l in lab] == ["Plastering", "Tiling"], "tasks saved per labour line")
+    check([l["taskAllocation"] for l in lab] == ["PLASTERING", "TILING"], "tasks saved per labour line (capitals)")
     w = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == 1][0]
-    check(w["taskName"] == "Plastering, Tiling", "Task Name column lists the distinct tasks")
+    check(w["taskName"] == "PLASTERING, TILING", "Task Name column lists the distinct tasks")
     check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]}), "Only an admin"), "labour locked once Task Allocation is done")
     check(act("backup.person@oswalgroup.net", 1, "wbs")["success"], "backup approver can act on wbs")
     r = act("pradip.acharya@oswalgroup.net", 1, "highrise")
@@ -223,9 +230,15 @@ def main():
 
     # masters
     check(raises(lambda: L.woAppAddMaster("req@oswalgroup.net", {"kind": "task", "name": "New Task"}), "Only Task Allocation approvers"), "task add: approvers only")
-    check("New Task" in L.woAppAddMaster("somnath.mondal@oswalgroup.net", {"kind": "task", "name": "New Task"}), "task add by a Task Allocation approver")
-    check("New Con" in L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "New Con"}), "contractor add by anyone")
+    check("NEW TASK" in L.woAppAddMaster("somnath.mondal@oswalgroup.net", {"kind": "task", "name": "New Task"}), "task add by a Task Allocation approver (stored in capitals)")
+    check("NEW CON" in L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "New Con"}), "contractor add by anyone (stored in capitals)")
     check(raises(lambda: L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "new con"}), "already in the master"), "no duplicate master names")
+    check(raises(lambda: L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "  New   CON "}), "already in the master"), "no duplicate even with extra spaces / different case")
+    check(all(v == v.upper() for v in L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "another con"})), "every contractor name is in capitals")
+    res3 = rpc("select wo_sync_masters(%s::jsonb) as r", json.dumps({"contractors": ["sheet con", "SHEET  CON", "Sheet Con"], "tasks": ["sheet task"]}))["r"]
+    check(res3["contractors"] == 1 and res3["tasks"] == 1, "sheet sync: duplicates collapse to one name %s" % res3)
+    cons_db = [r["name"] for r in rpc_rows("select name from wo_masters where master in ('contractor','task')")]
+    check(all(n == n.upper() for n in cons_db), "contractor/task rows in the database are all capitals")
     check(raises(lambda: L.woAppAddMaster(ADMIN, {"kind": "labour", "name": "x"}), "cannot be added"), "labour names are not added here")
 
     # bulk + savepoint: one bad item must not undo a good one

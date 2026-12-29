@@ -28,6 +28,7 @@ class Sheet {
     }
     row[c - 1] = v;
   }
+  getName() { return this.name; }
   getLastRow() { let n = 0; this.g.forEach((r, i) => { if (r.some(x => x !== '')) n = i + 1; }); return n; }
   getLastColumn() { let n = 0; this.g.forEach(r => r.forEach((x, i) => { if (x !== '' && i + 1 > n) n = i + 1; })); return n; }
   getRange(r, c, nr = 1, nc = 1) {
@@ -115,10 +116,10 @@ check(cell(1, 'WO Sent to Contractor Stage - Planned Date') === '', 'a stage tha
 check(Number(cell(1, 'Labour ID')) === 1 && Number(cell(1, 'WO Amount')) === 1280, 'Labour ID and amount written');
 check(sheets['SYNC_STATE'].getLastRow() - 1 === dbCount, 'SYNC_STATE has one snapshot per WO');
 const lr = []; for (let r = 2; r <= LB.getLastRow(); r++) if (Number(LB._get(r, 3)) === 1) lr.push(r);
-check(lr.length === 2 && LB._get(lr[0], 4) === 'Mason' && LB._get(lr[0], 13) === 'Plastering' && Number(LB._get(lr[0], 12)) === 1180, 'labour lines of WO 1 (task allocation, totals)');
+check(lr.length === 2 && LB._get(lr[0], 4) === 'Mason' && LB._get(lr[0], 13) === 'PLASTERING' && Number(LB._get(lr[0], 12)) === 1180, 'labour lines of WO 1 (task allocation, totals)');
 check(sheets['Master Additions'] && sheets['Master Additions'].getLastRow() >= 3, 'names added in the app are on the Master Additions tab');
 const adds = sheets['Master Additions'].g.slice(1).map(r => r[0] + '|' + r[1]);
-check(adds.indexOf('Contractor Master|New Con') !== -1 && adds.indexOf('Task Master|New Task') !== -1 && adds.indexOf('Labour Master|Welder') !== -1, 'Master Additions lists the contractor, task and labour added in the app');
+check(adds.indexOf('Contractor Master|NEW CON') !== -1 && adds.indexOf('Task Master|NEW TASK') !== -1 && adds.indexOf('Labour Master|Welder') !== -1, 'Master Additions lists the contractor, task and labour added in the app');
 const addsBefore = sheets['Master Additions'].getLastRow();
 run('WoSync_pull_(true)');
 check(sheets['Master Additions'].getLastRow() === addsBefore && T.getLastRow() - 1 === dbCount, 'pulling again does not duplicate rows');
@@ -191,6 +192,26 @@ check(Number(sql("select last_value v from wo_labour_sr_no_seq")[0].v) >= 5000, 
 props.WO_SYNC_WEBHOOK_TOKEN = 'tok';
 check(run("doPost({ parameter: { token: 'bad' } })").text === 'forbidden', 'webhook with a wrong token is refused');
 check(run("doPost({ parameter: { token: 'tok' } })").text === 'ok', 'webhook with the right token pulls');
+
+// ---------- 8. Contractor / Task Master: capitals on edit, duplicates reported ----------
+(function () {
+  const CM = sheets['Contractor Master'];
+  const edit = (row, toasts) => ctx.WoSync_onEdit({
+    range: { getSheet: () => CM, getRow: () => row, getLastRow: () => row, getColumn: () => 1, getLastColumn: () => 1 },
+    source: { toast: m => toasts.push(m) },
+  });
+  const toasts = [];
+  const row = CM.getLastRow() + 1;
+  CM._set(row, 1, '  fresh   contractor ');
+  edit(row, toasts);
+  check(CM._get(row, 1) === 'FRESH CONTRACTOR', 'edit in Contractor Master becomes capitals with single spaces');
+  CM._set(row + 1, 1, 'fresh contractor');
+  edit(row + 1, toasts);
+  check(CM._get(row + 1, 1) === 'FRESH CONTRACTOR' && toasts.length === 1 && /FRESH CONTRACTOR/.test(toasts[0]), 'a duplicate name is reported with a message');
+  CM._set(row + 2, 1, '=A2');
+  edit(row + 2, []);
+  check(CM.f[(row + 2) + ',1'] === '=A2', 'formula cells in the master are never changed');
+})();
 
 console.log(failed ? '\nFAILED: ' + failed : '\nALL PASSED');
 process.exit(failed ? 1 : 0);

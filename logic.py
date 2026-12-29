@@ -127,9 +127,26 @@ def _user(real_email, as_email=None):
 MASTER_KIND = {"contractor": "contractor", "task": "task", "labour": "labour"}
 
 
+CAPS_MASTERS = ("contractor", "task")
+
+
+def _master_name(v):
+    """Contractor and Task names are always stored in capital letters with single spaces."""
+    return re.sub(r"\s+", " ", str(v if v is not None else "")).strip().upper()
+
+
 def _master(cur, kind):
     cur.execute("select name from wo_masters where master = %s order by id", (kind,))
-    return [r["name"] for r in cur.fetchall()]
+    names = [r["name"] for r in cur.fetchall()]
+    if kind not in CAPS_MASTERS:
+        return names
+    seen, out = set(), []
+    for v in names:
+        v = _master_name(v)
+        if v and v not in seen:
+            seen.add(v)
+            out.append(v)
+    return out
 
 
 def _pick(lst, name):
@@ -149,6 +166,10 @@ def _safe(v):
 
 def _append_master(cur, kind, names, email):
     for n in names:
+        if kind in CAPS_MASTERS:
+            n = _master_name(n)
+            if not n:
+                continue
         cur.execute(
             "insert into wo_masters (master, name, source, added_by) values (%s, %s, 'app', %s) "
             "on conflict (master, lower(name)) do nothing",
@@ -559,7 +580,7 @@ def woAppAddMaster(email, payload):
             raise UserError("Names cannot be added to this master here.")
         if kind == "task" and not _is_stage_user("task", user, _context(cur)):
             raise UserError("Only Task Allocation approvers can add a task name.")
-        name = s(payload.get("name"))
+        name = _master_name(payload.get("name"))
         if not name:
             raise UserError("Enter a name.")
         if _pick(_master(cur, kind), name):

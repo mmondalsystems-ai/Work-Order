@@ -120,6 +120,11 @@ function woAppGetData(asEmail) {
  * Names of a master = the master tab (it may be an IMPORTRANGE, so the app never writes into it)
  * + the names added through the app, kept on the "Master Additions" tab.
  */
+/** Contractor and Task names are always stored in capital letters with single spaces. */
+function woAppMasterName_(v) {
+  return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
 function woAppMaster_(sheetName) {
   var sheet = woAppSheet_(sheetName), names = [];
   if (sheet.getLastRow() >= 2) {
@@ -131,12 +136,15 @@ function woAppMaster_(sheetName) {
       if (String(r[0]).trim() === sheetName) names.push(String(r[1]).trim());
     });
   }
-  var seen = {};
-  return names.filter(function (v) {
-    if (!v || seen[v.toUpperCase()]) return false;
+  var caps = (sheetName === WOAPP_SHEET.CONTRACTORS || sheetName === WOAPP_SHEET.TASKS);
+  var seen = {}, out = [];
+  names.forEach(function (v) {
+    if (caps) v = woAppMasterName_(v);
+    if (!v || seen[v.toUpperCase()]) return;
     seen[v.toUpperCase()] = true;
-    return true;
+    out.push(v);
   });
+  return out;
 }
 
 /** The master's own spelling of a name (case-insensitive), or '' when it is not in the list. */
@@ -189,7 +197,7 @@ function woAppAddMaster(payload) {
     if (payload.kind === 'task' && !woAppIsStageUser_('task', user, woAppContext_())) {
       throw new Error('Only Task Allocation approvers can add a task name.');
     }
-    var name = String(payload.name || '').trim();
+    var name = woAppMasterName_(payload.name);
     if (!name) throw new Error('Enter a name.');
     if (woAppPick_(woAppMaster_(tab), name)) throw new Error('"' + name + '" is already in the master.');
     woAppAppendMaster_(tab, [name], user.email);
