@@ -1097,6 +1097,7 @@
   <datalist id="dl-labours"></datalist><datalist id="dl-uoms"></datalist>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
   var D = null, currentPage = 'dashboard', testAsEmail = '', focusIds = null, stageKeyOpen = '', selected = {};
   var labourWoId = '', labourLines = null, masterQuery = '';
@@ -1222,8 +1223,12 @@
     return '<div class="wc-table">' + head + keys.map(function (s, i) {
       var sd = r.stages[s.key], done = sd.status === s.done;
       var pill = '<span class="pill ' + (done ? 'done' : 'pending') + '">' + (done ? '&#10003; ' + s.done : (sd.blockedBy && !done ? 'Waiting' : 'Not ' + s.done)) + '</span>';
-      if (!sd.isMyStage) return '<div class="wc-trow"><div><span class="wc-num">' + (i + 1) + '</span></div><div class="wc-stage"><b>' + esc(s.name) + '</b></div><div class="wc-restricted">Restricted</div><div>' + pill + '</div><div></div><div></div>' + (withAction ? '<div></div>' : '') + '</div>';
-      var extras = (s.extra || []).map(function (ex) { return sd[ex.key] ? esc(ex.label) + ': <b>' + esc(sd[ex.key]) + '</b>' : ''; }).filter(String).join('<br>');
+      if (!sd.isMyStage) return '<div class="wc-trow"><div><span class="wc-num">' + (i + 1) + '</span></div><div class="wc-stage"><b>' + esc(s.name) + '</b></div><div>' + esc(sd.planned || '—') + '</div><div class="wc-restricted" style="grid-column: span 2;">Restricted</div><div>' + pill + '</div><div></div><div></div>' + (withAction ? '<div></div>' : '') + '</div>';
+      var extras = (s.extra || []).map(function (ex) {
+        if (!sd[ex.key]) return '';
+        var val = String(sd[ex.key]);
+        return esc(ex.label) + ': ' + (ex.key === 'link' && /^https?:\/\//i.test(val) ? '<a href="' + esc(val) + '" target="_blank" rel="noopener" style="color:#0f5c45; font-weight:700;">Open link</a>' : '<b>' + esc(val) + '</b>');
+      }).filter(String).join('<br>');
       var delay = sd.delay === '' || sd.delay === undefined ? '&mdash;' : '<b class="' + (Number(sd.delay) < 0 ? 'wc-late' : 'wc-ontime') + '" title="' + (Number(sd.delay) < 0 ? 'Done late' : 'Done on time or early') + '">' + sd.delay + ' d</b>';
       var act = withAction ? '<div>' + (sd.canAct ? (s.lines ? '<button class="btn small" onclick="openLabour(' + Number(r.woId) + ')">Open WO / Labour</button>' : '<button class="btn small" onclick="openModal(\'' + s.key + '\', [' + Number(r.woId) + '])">Mark ' + s.done + '</button>') :
         (!done && sd.blockedBy ? '<span class="wc-wait">Waiting on ' + esc(sd.blockedBy) + (sd.blockedByApprover ? ' (' + esc(sd.blockedByApprover) + ')' : '') + '</span>' : '')) + '</div>' : '';
@@ -1481,7 +1486,49 @@
     };
     if (isCsv) rd.readAsText(file); else rd.readAsArrayBuffer(file);
   }
+  function saveBlob(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  }
+  /** Excel with a real dropdown on the UOM column (sheet option "uomCol" = 0-based column). Needs ExcelJS. */
+  function downloadTableExcelJs(fileName, sheets) {
+    var wb = new ExcelJS.Workbook();
+    var uomSheet = null;
+    sheets.forEach(function (sh) { if (sh.name === 'UOM List') uomSheet = sh; });
+    sheets.forEach(function (sh) {
+      var ws = wb.addWorksheet(sh.name);
+      sh.rows.forEach(function (r) { ws.addRow(r); });
+      (sh.widths || []).forEach(function (w, i) { ws.getColumn(i + 1).width = w + 2; });
+      var head = sh.rows.length ? sh.rows[0].length : 0;
+      if (sh.rows.length && sh.name !== 'How to fill') {
+        ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        for (var c = 1; c <= head; c++) ws.getRow(1).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B6B4F' } };
+        ws.views = [{ state: 'frozen', ySplit: 1 }];
+      }
+      if (sh.uomCol !== undefined && uomSheet) {
+        var col = sh.uomCol + 1, last = uomSheet.rows.length;
+        var rows = Math.max(sh.rows.length + 500, 500);
+        for (var r = 2; r <= rows; r++) {
+          ws.getCell(r, col).dataValidation = {
+            type: 'list', allowBlank: true, showErrorMessage: true, errorStyle: 'stop',
+            errorTitle: 'UOM', error: 'Pick a UOM from the dropdown list.',
+            formulae: ["'UOM List'!$A$2:$A$" + last]
+          };
+        }
+      }
+    });
+    return wb.xlsx.writeBuffer().then(function (buf) {
+      saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileName + '.xlsx');
+    });
+  }
   function downloadTable(fileName, sheets) {
+    if (window.ExcelJS) {
+      downloadTableExcelJs(fileName, sheets).catch(function (e) { downloadTablePlain(fileName, sheets); });
+    } else downloadTablePlain(fileName, sheets);
+  }
+  function downloadTablePlain(fileName, sheets) {
     if (window.XLSX) {
       var wb = XLSX.utils.book_new();
       sheets.forEach(function (sh) {
@@ -1492,9 +1539,7 @@
       XLSX.writeFile(wb, fileName + '.xlsx');
     } else {
       var csv = sheets[0].rows.map(function (r) { return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
-      a.download = fileName + '.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      saveBlob(new Blob(['\uFEFF' + csv], { type: 'text/csv' }), fileName + '.csv');
     }
   }
   function headerIndex(head, names) {
@@ -1514,11 +1559,11 @@
   }
   function downloadLabourTemplate() {
     downloadTable('WO_Labour_Template', [
-      { name: 'Labour', widths: [40, 14, 10, 16, 10], rows: [['Remarks OR New Labour Creation', 'UOM', 'Qty', 'Proposed Rate', 'GST %']] },
+      { name: 'Labour', widths: [40, 14, 10, 16, 10, 40], uomCol: 2, rows: [['New Labour Creation', 'UOM', 'Qty', 'Proposed Rate', 'GST %', 'Remarks']] },
       { name: 'How to fill', widths: [110], rows: [
         ['1. Fill one labour line per row on the "Labour" sheet. Do not change the header row.'],
-        ['2. Type the labour name in "Remarks OR New Labour Creation". If the name is already in the Labour Master it is used as it is (no duplicate); if it is new, it is added to the Labour Master for everyone.'],
-        ['3. UOM must be one of the values on the "UOM List" sheet. Qty must be more than 0. Proposed Rate must be a number. GST % is required (enter 0 if there is no GST).'],
+        ['2. Type the labour name in "New Labour Creation". If the name is already in the Labour Master it is used as it is (no duplicate); if it is new, it is added to the Labour Master for everyone. "Remarks" is an optional note.'],
+        ['3. UOM is a dropdown (the values are on the "UOM List" sheet). Qty must be more than 0. Proposed Rate must be a number. GST % is required (enter 0 if there is no GST).'],
         ['4. Upload the file on the WO page. The lines are saved straight away.']] },
       { name: 'UOM List', widths: [20], rows: [['UOM']].concat(D.uoms.map(function (u) { return [u]; })) }
     ]);
@@ -1530,22 +1575,23 @@
       if (!rows.length) return showUploadMsg('uploadMsg', false, ['The file is empty.']);
       var head = rows[0], ix = {
         uom: headerIndex(head, ['uom']), qty: headerIndex(head, ['qty', 'quantity']),
-        rate: headerIndex(head, ['proposedrate', 'rate']), gst: headerIndex(head, ['gst', 'gst']), remarks: headerIndex(head, ['remarksornewlabourcreation', 'remarks', 'newlabour'])
+        rate: headerIndex(head, ['proposedrate', 'rate']), gst: headerIndex(head, ['gst', 'gstpercent']), remarks: headerIndex(head, ['remarks']),
+        newLabour: headerIndex(head, ['newlabourcreation', 'newlabour', 'remarksornewlabourcreation'])
       };
-      if (ix.remarks < 0 || ix.uom < 0 || ix.qty < 0 || ix.rate < 0) return showUploadMsg('uploadMsg', false, ['Columns not found. Please use the template (Remarks OR New Labour Creation, UOM, Qty, Proposed Rate, GST %).']);
+      if (ix.newLabour < 0 || ix.uom < 0 || ix.qty < 0 || ix.rate < 0) return showUploadMsg('uploadMsg', false, ['Columns not found. Please use the template (New Labour Creation, UOM, Qty, Proposed Rate, GST %, Remarks).']);
       var good = [], bad = [];
       rows.slice(1).forEach(function (r, i) {
         var get = function (k) { return ix[k] < 0 ? '' : String(r[ix[k]] === undefined ? '' : r[ix[k]]).trim(); };
         if (!r.some(function (v) { return String(v).trim() !== ''; })) return;
-        var n = i + 2, typed = get('remarks'), uom = pickName(D.uoms, get('uom')), qty = Number(get('qty')), rate = get('rate'), gst = Number(get('gst'));
+        var n = i + 2, typed = get('newLabour'), uom = pickName(D.uoms, get('uom')), qty = Number(get('qty')), rate = get('rate'), gst = Number(get('gst'));
         var why = [];
-        if (!typed) why.push('Labour name is missing in Remarks OR New Labour Creation');
+        if (!typed) why.push('Labour name is missing in New Labour Creation');
         if (!uom) why.push('UOM "' + get('uom') + '" is not in the UOM list');
         if (!(qty > 0)) why.push('Qty must be more than 0');
         if (rate === '' || isNaN(Number(rate)) || Number(rate) < 0) why.push('Proposed Rate must be a number');
         if (get('gst') === '' || isNaN(gst) || gst < 0) why.push('GST % is required (enter 0 if no GST)');
         if (why.length) return bad.push('Row ' + n + ': ' + why.join('; '));
-        good.push({ labour: '', uom: uom, qty: qty, rate: Number(rate), gst: gst, remarks: typed });
+        good.push({ labour: '', uom: uom, qty: qty, rate: Number(rate), gst: gst, newLabour: typed, remarks: get('remarks') });
       });
       if (bad.length) return showUploadMsg('uploadMsg', false, ['Nothing was added. Fix these rows and upload again:'].concat(bad.slice(0, 10), bad.length > 10 ? ['...and ' + (bad.length - 10) + ' more'] : []));
       if (!good.length) return showUploadMsg('uploadMsg', false, ['No labour rows found in the file.']);
@@ -1562,12 +1608,13 @@
       wos.forEach(function (r) { (map[String(r.woId)] || []).forEach(function (l) { rows.push([Number(r.woId), Number(l.id), r.project, r.contractor, l.labour, l.uom, l.qty, l.rate, l.taskAllocation || '']); }); });
       if (rows.length === 1) return showUploadMsg('taskUploadMsg', false, ['The waiting WOs have no labour lines yet.']);
       downloadTable('WO_Task_Allocation_Template', [
-        { name: 'Task Allocation', widths: [11, 9, 22, 30, 36, 10, 9, 14, 55], rows: rows },
+        { name: 'Task Allocation', widths: [11, 9, 22, 30, 36, 10, 9, 14, 55], uomCol: 5, rows: rows },
         { name: 'How to fill', widths: [110], rows: [
           ['1. Every row is one labour line of a WO waiting for your Task Entry. Fill only the "Task Name" column. Do not change WO ID No. or SR No.'],
           ['2. Task Name must be exactly as in the Task Master. Different labour lines of the same WO can have different tasks.'],
           ['3. Every labour line of a WO needs a task. A WO with any blank Task Name is rejected (nothing is saved for it).'],
-          ['4. Upload the file on the Task Allocation Stage page. The WO Request Entry will show all the tasks of a WO, comma separated.']] }
+          ['4. Upload the file on the Task Allocation Stage page. The WO Request Entry will show all the tasks of a WO, comma separated.']] },
+        { name: 'UOM List', widths: [20], rows: [['UOM']].concat(D.uoms.map(function (u) { return [u]; })) }
       ]);
     }, function (e) { showUploadMsg('taskUploadMsg', false, [e.message]); });
   }
@@ -1719,19 +1766,19 @@
     else {
       var total = labourLines.reduce(function (s, l) { return s + (Number(l.total) || 0); }, 0);
       var td = function (v) { return '<td>' + esc(v) + '</td>'; };
-      panel += '<div class="lab-table-wrap"><table class="lab-table"><tr>' + ['Labour','UOM','Qty','Rate','Base','GST %','Tax','Total','Task Allocation',''].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' +
+      panel += '<div class="lab-table-wrap"><table class="lab-table"><tr>' + ['Labour','UOM','Qty','Rate','Base','GST %','Tax','Total','Remarks','Task Allocation',''].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' +
         (labourLines.map(function (l) {
-          return '<tr>' + [l.labour, l.uom, l.qty, l.rate, l.base, l.gst, l.tax, l.total].map(td).join('') +
+          return '<tr>' + [l.labour, l.uom, l.qty, l.rate, l.base, l.gst, l.tax, l.total, l.remarks].map(td).join('') +
             '<td>' + (l.taskAllocation ? esc(l.taskAllocation) : '<span class="restricted-note">Pending</span>') + '</td>' +
             '<td>' + (r.entryDone ? '' : '<button class="btn small danger" onclick="deleteLine(\'' + esc(l.id) + '\')">Remove</button>') + '</td></tr>';
-        }).join('') || '<tr><td colspan="10"><div class="lab-empty">' + '<svg viewBox="0 0 24 24"><path d="M3 18h18M5 18a7 7 0 0114 0"/><path d="M12 7v4M9 18v-3M15 18v-3"/></svg>' + 'No items added</div></td></tr>') + '</table></div>' +
+        }).join('') || '<tr><td colspan="11"><div class="lab-empty">' + '<svg viewBox="0 0 24 24"><path d="M3 18h18M5 18a7 7 0 0114 0"/><path d="M12 7v4M9 18v-3M15 18v-3"/></svg>' + 'No items added</div></td></tr>') + '</table></div>' +
         '<div class="lab-total"><span>Total: <b style="font-size:20px;">₹' + total.toLocaleString('en-IN') + '</b></span><small>Note: Task Allocation is entered later, in the Task Allocation Stage.</small></div>';
       if (r.entryDone) panel += '<div class="entry-done-bar done">&#10003; WO Entry Done' + (r.entryDoneAt ? ' on ' + esc(r.entryDoneAt) : '') + ' &mdash; labour is locked for this WO.</div>';
       else if (!r.cancelled) panel += '<div class="entry-done-bar"><div>Finished adding labour? Mark the entry as done. <b>After this, no more labour can be added.</b></div><button class="btn" id="entryDoneBtn" onclick="markEntryDone()"' + (!labourLines.length || pendingLines.length ? ' disabled title="Save at least one labour line first (and save pending lines)"' : '') + '>WO Entry Done</button></div>';
       if (pendingLines.length) {
         panel += '<div style="margin-top:18px; font-weight:700; font-size:16px;">Lines to save (' + pendingLines.length + ')</div><div class="lab-table-wrap" style="margin-top:8px;"><table class="lab-table"><tr>' + ['Labour','UOM','Qty','Rate','GST %','Total',''].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' +
           pendingLines.map(function (l, i) {
-            return '<tr>' + [l.labour || l.remarks, l.uom, l.qty, l.rate, l.gst, (l.qty * l.rate * (1 + l.gst / 100)).toFixed(2)].map(td).join('') +
+            return '<tr>' + [l.labour || l.newLabour, l.uom, l.qty, l.rate, l.gst, (l.qty * l.rate * (1 + l.gst / 100)).toFixed(2)].map(td).join('') +
               '<td><button class="btn small outline" onclick="pendingLines.splice(' + i + ',1); render();">×</button></td></tr>';
           }).join('') + '</table></div><div style="margin-top:12px;"><button class="btn" id="saveLines" onclick="saveLines()">Save all lines</button></div>';
       }
@@ -1747,7 +1794,8 @@
         '<div class="field c2"><label>Qty *</label><input type="number" id="l-qty" min="0" step="any" oninput="lineTotal()"></div>' +
         '<div class="field c3"><label>Proposed Rate *</label><input type="number" id="l-rate" min="0" step="any" oninput="lineTotal()"></div>' +
         '<div class="field c3"><label>GST %</label><input type="number" id="l-gst" min="0" step="any" value="18" oninput="lineTotal()"></div>' +
-        '<div class="field c6"><label>Remarks OR New Labour Creation</label><input type="text" id="l-remarks" placeholder="Labour not in the list? Leave Labour empty and type the new name here"><div style="font-size:12.5px; color:#55635c; margin-top:4px;">A new name is saved to the Labour Master, so everyone can pick it next time.</div></div></div>' +
+        '<div class="field c3"><label>New Labour Creation</label><input type="text" id="l-newLabour" placeholder="Labour not in the list? Leave Labour empty and type the new name here"><div style="font-size:12.5px; color:#55635c; margin-top:4px;">A new name is saved to the Labour Master, so everyone can pick it next time.</div></div>' +
+        '<div class="field c3"><label>Remarks</label><input type="text" id="l-remarks" placeholder="Optional note for this line"></div></div>' +
         '<div class="upload-row"><span>Many lines? Upload an Excel or CSV file:</span><button class="btn small outline" onclick="downloadLabourTemplate()">Download Template</button><button class="btn small outline" onclick="$(\'labourFile\').click()">Upload Excel / CSV</button><input type="file" id="labourFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="uploadLabourFile(this)"></div><div class="msg" id="uploadMsg"></div>' +
         '<div class="form-actions"><div class="lt"><label>Line Total</label><b id="l-total">₹0.00</b></div>' +
         '<button class="btn" id="addLabourBtn" onclick="addToList()">Add Labour</button><button class="btn outline" onclick="clearLabourForm()">Clear</button></div><div class="msg" id="lineMsg"></div></div>';
@@ -1757,7 +1805,7 @@
     if (labourForm && $('addLabourCard')) { labourForm = false; var el = $('l-labour'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } }
   }
   function clearLabourForm() {
-    ['labour', 'uom', 'qty', 'rate', 'remarks'].forEach(function (k) { $('l-' + k).value = ''; });
+    ['labour', 'uom', 'qty', 'rate', 'newLabour', 'remarks'].forEach(function (k) { $('l-' + k).value = ''; });
     $('l-gst').value = '18'; lineTotal();
   }
   function lineTotal() {
@@ -1766,9 +1814,9 @@
   }
   function addToList() {
     var g = function (k) { return $('l-' + k).value.trim(); };
-    var line = { labour: g('labour'), uom: g('uom'), qty: Number(g('qty')), rate: Number(g('rate')), gst: Number(g('gst') || 0), remarks: g('remarks') };
-    if ((!line.labour && !line.remarks) || !line.uom || !(line.qty > 0) || !(line.rate >= 0) || g('rate') === '') {
-      var m = $('lineMsg'); m.className = 'msg error'; m.textContent = 'Pick a Labour (or type a new one in Remarks OR New Labour Creation), then UOM, Qty and Proposed Rate.';
+    var line = { labour: g('labour'), uom: g('uom'), qty: Number(g('qty')), rate: Number(g('rate')), gst: Number(g('gst') || 0), newLabour: g('newLabour'), remarks: g('remarks') };
+    if ((!line.labour && !line.newLabour) || !line.uom || !(line.qty > 0) || !(line.rate >= 0) || g('rate') === '') {
+      var m = $('lineMsg'); m.className = 'msg error'; m.textContent = 'Pick a Labour (or type a new one in New Labour Creation), then UOM, Qty and Proposed Rate.';
       return;
     }
     saveNow([line], 'addLabourBtn');
@@ -1950,8 +1998,9 @@
     var r = findReq(woId) || {};
     call('woAppGetLabour', woId, function (lines) {
       downloadTable('WO_' + woId + '_Task_Template', [
-        { name: 'Task Allocation', widths: [11, 9, 36, 10, 9, 14, 55], rows: [['WO ID No.', 'SR No.', 'Labour', 'UOM', 'Qty', 'Proposed Rate', 'Task Name']].concat(lines.map(function (l) { return [Number(woId), Number(l.id), l.labour, l.uom, l.qty, l.rate, l.taskAllocation || '']; })) },
-        { name: 'How to fill', widths: [100], rows: [['Fill only the "Task Name" column (exactly as in the Task Master). Every labour line needs a task; different lines can have different tasks.'], ['Do not change WO ID No. or SR No. Upload the file in the Task Entry window, check the tasks, then click Confirm Done.']] }
+        { name: 'Task Allocation', widths: [11, 9, 36, 10, 9, 14, 55], uomCol: 3, rows: [['WO ID No.', 'SR No.', 'Labour', 'UOM', 'Qty', 'Proposed Rate', 'Task Name']].concat(lines.map(function (l) { return [Number(woId), Number(l.id), l.labour, l.uom, l.qty, l.rate, l.taskAllocation || '']; })) },
+        { name: 'How to fill', widths: [100], rows: [['Fill only the "Task Name" column (exactly as in the Task Master). Every labour line needs a task; different lines can have different tasks.'], ['Do not change WO ID No. or SR No. Upload the file in the Task Entry window, check the tasks, then click Confirm Done.']] },
+        { name: 'UOM List', widths: [20], rows: [['UOM']].concat(D.uoms.map(function (u) { return [u]; })) }
       ]);
     });
   }
@@ -2020,11 +2069,11 @@
     var total = st.lines.reduce(function (sum, l) { return sum + (Number(l.total) || 0); }, 0);
     var td = function (v) { return '<td>' + esc(v) + '</td>'; };
     return '<div style="padding:0 18px 16px;"><div class="lab-table-wrap"><table class="lab-table"><tr>' +
-      ['Labour ID', 'Labour', 'UOM', 'Qty', 'Rate', 'Base', 'GST %', 'Tax', 'Total', 'Task Allocation'].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' +
+      ['Labour ID', 'Labour', 'UOM', 'Qty', 'Rate', 'Base', 'GST %', 'Tax', 'Total', 'Remarks', 'Task Allocation'].map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' +
       (st.lines.map(function (l) {
-        return '<tr>' + [l.labourId, l.labour, l.uom, l.qty, l.rate, l.base, l.gst, l.tax, l.total].map(td).join('') +
+        return '<tr>' + [l.labourId, l.labour, l.uom, l.qty, l.rate, l.base, l.gst, l.tax, l.total, l.remarks].map(td).join('') +
           '<td>' + (l.taskAllocation ? esc(l.taskAllocation) : '<span class="restricted-note">Pending</span>') + '</td></tr>';
-      }).join('') || '<tr><td colspan="10"><div class="lab-empty">No labour entries for this WO</div></td></tr>') +
+      }).join('') || '<tr><td colspan="11"><div class="lab-empty">No labour entries for this WO</div></td></tr>') +
       '</table></div><div class="lab-total"><span>Total: <b style="font-size:18px;">&#8377;' + total.toLocaleString('en-IN') + '</b></span></div></div>';
   }
   function toggleCancelLabour(woId) {
@@ -2069,7 +2118,7 @@
   function renderMaster(title, key, kind) {
     var list = D[key], q = masterQuery.toLowerCase();
     var shown = list.filter(function (v) { return v.toLowerCase().indexOf(q) !== -1; });
-    var sub = kind === 'labour' ? 'New names are created through Labour Entry (Remarks OR New Labour Creation)' : kind === 'task' ? 'Task names are picked in Task Entry. Only Task Allocation approvers can add one' : 'Names used in New Entry are picked from here';
+    var sub = kind === 'labour' ? 'New names are created through Labour Entry (New Labour Creation)' : kind === 'task' ? 'Task names are picked in Task Entry. Only Task Allocation approvers can add one' : 'Names used in New Entry are picked from here';
     var add = (kind === 'contractor' || (kind === 'task' && D.canAddTask)) ? '<div class="card" style="max-width:480px;"><div style="font-weight:700; margin-bottom:8px;">Add to ' + title + '</div><div style="display:flex; gap:8px;"><input type="text" id="masterNew" placeholder="New name" style="flex:1; padding:9px 10px; border:1px solid var(--border); border-radius:6px;"><button class="btn" onclick="addMaster(\'' + kind + '\', \'' + key + '\')">Add</button></div><div class="msg" id="masterMsg"></div></div>' : '';
     $('page').innerHTML = header(title, sub + ' (' + list.length + ' names)') + add +
       '<div class="card" style="max-width:480px;"><input type="text" id="masterSearch" placeholder="Search..." value="' + esc(masterQuery) + '" style="width:100%; padding:9px 10px; border:1px solid var(--border); border-radius:6px;" oninput="masterQuery=this.value; render(); var i=document.getElementById(\'masterSearch\'); i.focus(); i.setSelectionRange(i.value.length, i.value.length);"></div>' +

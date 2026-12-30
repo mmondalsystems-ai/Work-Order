@@ -111,6 +111,17 @@ function WO_setup() {
   WO_format();
 }
 
+/** Renames old headers (WOAPP_HEADER_RENAMES) in place, so the data of that column stays where it is. */
+function woAppRenameHeaders_(sheet) {
+  if (sheet.getLastRow() < 1 || sheet.getLastColumn() < 1) return 0;
+  var head = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); }), n = 0;
+  Object.keys(WOAPP_HEADER_RENAMES).forEach(function (oldName) {
+    var at = head.indexOf(oldName), newName = WOAPP_HEADER_RENAMES[oldName];
+    if (at !== -1 && head.indexOf(newName) === -1) { sheet.getRange(1, at + 1).setValue(newName); head[at] = newName; n++; }
+  });
+  return n;
+}
+
 function woAppEnsure_(name, headers, rows) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(name) || ss.insertSheet(name);
@@ -120,6 +131,7 @@ function woAppEnsure_(name, headers, rows) {
     if (rows && rows.length) sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
     return;
   }
+  woAppRenameHeaders_(sheet);
   var existing = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var missing = headers.filter(function (h) { return existing.indexOf(h) === -1; });
   if (missing.length) sheet.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
@@ -214,7 +226,7 @@ function WO_format() {
     var lm = headerMap(l);
     Object.keys(lm).forEach(function (h) { style(l, lm[h], '#047857', 110); });
     ['ID', 'SR No.', 'WO ID No.'].forEach(function (h) { if (lm[h]) l.setColumnWidth(lm[h], 70); });
-    ['Labour', 'Remarks OR New Labour Creation', 'Task Allocation', 'Final Labour Name'].forEach(function (h) { if (lm[h]) l.setColumnWidth(lm[h], 240); });
+    ['Labour', 'New Labour Creation', 'Remarks', 'Task Allocation', 'Final Labour Name'].forEach(function (h) { if (lm[h]) l.setColumnWidth(lm[h], 240); });
     ['Proposed Rate', 'Base Amount', 'Tax Amount', 'Total Amount'].forEach(function (h) { format(l, h, '#,##0.00'); });
     format(l, 'GST', '0%');
     format(l, 'Entry Date', DATE_TIME, 150);
@@ -319,6 +331,7 @@ function WO_syncColumns() {
 
 /** Pure column logic for one sheet. Returns a short text of what was done. */
 function woAppSyncSheetColumns_(sheet, wanted, makeBackup) {
+  var renamed = woAppRenameHeaders_(sheet);
   var lastCol = Math.max(sheet.getLastColumn(), 1);
   var cur = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
   if (cur.every(function (h) { return !h; })) return 'empty tab (run WO_setup).';
@@ -337,7 +350,7 @@ function woAppSyncSheetColumns_(sheet, wanted, makeBackup) {
   if (cur.some(function (h) { return !h; }) && cur.indexOf('') < cur.filter(function (h) { return h; }).length) {
     return 'STOPPED - there is an empty header cell between columns. Fill or remove it and run again.';
   }
-  if (!missing.length && !needsMove) return 'already in order, nothing changed.';
+  if (!missing.length && !needsMove) return renamed ? 'renamed ' + renamed + ' header(s); already in order.' : 'already in order, nothing changed.';
   var backup = makeBackup ? makeBackup() : '';
   if (missing.length) {
     sheet.getRange(1, cur.length + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
@@ -351,7 +364,7 @@ function woAppSyncSheetColumns_(sheet, wanted, makeBackup) {
       moved++;
     }
   }
-  return (missing.length ? 'added ' + missing.length + ' column(s) (' + missing.join(', ') + '); ' : '') +
+  return (renamed ? 'renamed ' + renamed + ' header(s); ' : '') + (missing.length ? 'added ' + missing.length + ' column(s) (' + missing.join(', ') + '); ' : '') +
     (moved ? 'moved ' + moved + ' column(s) into order; ' : '') + 'no data lost' + (backup ? '. Backup tab: "' + backup + '" (hidden).' : '.');
 }
 

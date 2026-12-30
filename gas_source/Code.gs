@@ -32,7 +32,7 @@ var WOAPP_STAGE_DEFS = [
   { key: 'approval2', name: '2nd Approval Stage', done: 'Approved' },
   { key: 'task', name: 'Task Allocation Stage', done: 'Done', lines: true },
   { key: 'wbs', name: 'WBS Stage', done: 'Done' },
-  { key: 'highrise', name: 'WO Prepare in Highrise Stage', done: 'Done', extra: [{ key: 'woNo', label: 'WO No.(ERP)' }] },
+  { key: 'highrise', name: 'WO Prepare in Highrise Stage', done: 'Done', extra: [{ key: 'woNo', label: 'WO No.(ERP)' }, { key: 'link', label: 'Link' }] },
   { key: 'siteVer', name: 'Site Verification Stage', done: 'Done' },
   { key: 'acsVer', name: 'Accounts Verification Stage', done: 'Done' },
   { key: 'mmVer', name: 'Marketing Or Maintenance Verification Stage', done: 'Done' },
@@ -44,7 +44,7 @@ var WOAPP_STAGE_DEFS = [
   { key: 'sentSite', name: 'WO Sent to Site Stage', done: 'Done' },
   { key: 'sentCon', name: 'WO Sent to Contractor Stage', done: 'Done' },
   { key: 'returned', name: 'WO Return to Purchase Dept. Stage', done: 'Done' },
-  { key: 'file', name: 'WO File Stage', done: 'Done', extra: [{ key: 'link', label: 'Link' }] }
+  { key: 'file', name: 'WO File Stage', done: 'Done' }
 ];
 
 var WOAPP_BASE = [
@@ -59,7 +59,9 @@ var WOAPP_BASE = [
 ];
 var WOAPP_SUBCOLS = [['approver', 'Approver'], ['planned', 'Planned Date'], ['actual', 'Actual Date'],
   ['delay', 'Delay (days)'], ['status', 'Status'], ['approvedBy', 'Approved By']];
-var WOAPP_LABOUR_HEADERS = ['ID', 'SR No.', 'WO ID No.', 'Labour', 'UOM', 'Qty', 'Remarks OR New Labour Creation',
+/** Column headers that were renamed. Existing sheets are renamed in place (the data stays in the column). */
+var WOAPP_HEADER_RENAMES = { 'Remarks OR New Labour Creation': 'New Labour Creation' };
+var WOAPP_LABOUR_HEADERS = ['ID', 'SR No.', 'WO ID No.', 'Labour', 'UOM', 'Qty', 'New Labour Creation', 'Remarks',
   'Proposed Rate', 'Base Amount', 'GST', 'Tax Amount', 'Total Amount', 'Task Allocation', 'Final Labour Name',
   'Entered By', 'Entry Date'];
 
@@ -187,7 +189,7 @@ function woAppIsStageUser_(stageKey, user, ctx) {
 /**
  * payload: { kind: 'contractor' | 'task', name, asEmail }.
  * Contractor: anyone. Task: only Task Allocation approvers (and admins). Labour names are not added here:
- * they are created through Labour Entry (Remarks OR New Labour Creation).
+ * they are created through Labour Entry (New Labour Creation).
  */
 function woAppAddMaster(payload) {
   return woAppLocked_(function () {
@@ -625,7 +627,9 @@ function woAppGetLabour(woId) {
   return woAppLabourRows_(woId).map(function (r) {
     return { id: String(r['SR No.']), labourId: r['ID'], labour: r['Final Labour Name'] || r['Labour'], uom: r['UOM'], qty: r['Qty'], rate: r['Proposed Rate'],
       base: r['Base Amount'], gst: Math.round(Number(r['GST']) * 10000) / 100, tax: r['Tax Amount'],
-      total: r['Total Amount'], remarks: r['Remarks OR New Labour Creation'],
+      total: r['Total Amount'],
+      newLabour: r['New Labour Creation'] !== undefined ? r['New Labour Creation'] : r['Remarks OR New Labour Creation'],
+      remarks: r['New Labour Creation'] !== undefined ? r['Remarks'] : '',
       taskAllocation: r['Task Allocation'], finalName: r['Final Labour Name'] };
   });
 }
@@ -652,25 +656,25 @@ function woAppAddLabour(payload) {
     var values = sheet.getDataRange().getValues();
     var lastSr = values.slice(1).reduce(function (m, r) { return Math.max(m, Number(r[1]) || 0); }, 0);
     var now = new Date();
-    // Labour comes from the Labour Master. If the name is not there, the user types it in "Remarks OR New Labour Creation"
-    // and it is added to the Labour Master so everyone can pick it next time.
+    // Labour comes from the Labour Master. If the name is not there, the user types it in "New Labour Creation"
+    // and it is added to the Labour Master so everyone can pick it next time. "Remarks" is a free note.
     var labourList = woAppMaster_(WOAPP_SHEET.LABOURS), newNames = [];
     lines = lines.map(function (l, i) {
-      var sel = String(l.labour || '').trim(), typed = String(l.remarks || '').trim(), uom = woAppPick_(WOAPP_UOMS, l.uom);
+      var sel = String(l.labour || '').trim(), typed = String(l.newLabour || '').trim(), note = String(l.remarks || '').trim(), uom = woAppPick_(WOAPP_UOMS, l.uom);
       if (!uom || !(Number(l.qty) > 0) || !(Number(l.rate) >= 0) || !(Number(l.gst || 0) >= 0)) {
         throw new Error('Line ' + (i + 1) + ': Labour, UOM, Qty and Rate are required (UOM must be from the list).');
       }
       var finalName;
       if (sel) {
         finalName = woAppPick_(labourList, sel);
-        if (!finalName) throw new Error('Line ' + (i + 1) + ': "' + sel + '" is not in the Labour Master. Leave Labour empty and type the new name in Remarks OR New Labour Creation.');
+        if (!finalName) throw new Error('Line ' + (i + 1) + ': "' + sel + '" is not in the Labour Master. Leave Labour empty and type the new name in New Labour Creation.');
         sel = finalName;
       } else {
-        if (!typed) throw new Error('Line ' + (i + 1) + ': pick a Labour, or type a new name in Remarks OR New Labour Creation.');
+        if (!typed) throw new Error('Line ' + (i + 1) + ': pick a Labour, or type a new name in New Labour Creation.');
         finalName = woAppPick_(labourList, typed) || typed;
         if (!woAppPick_(labourList, finalName)) { labourList.push(finalName); newNames.push(finalName); }
       }
-      return { labour: sel, uom: uom, qty: l.qty, rate: l.rate, gst: l.gst, remarks: typed, finalName: finalName };
+      return { labour: sel, uom: uom, qty: l.qty, rate: l.rate, gst: l.gst, newLabour: typed, remarks: note, finalName: finalName };
     });
     // One Labour ID per WO, given with its first labour line and shared by every line of that WO (1,1,1...). It never changes.
     var labourId = Number(found.rec.labourId) || 0;
@@ -679,12 +683,18 @@ function woAppAddLabour(payload) {
       labourId = mine ? Number(mine[0]) : woAppNextId_('NEXT_LABOUR_ID', 1);
       found.rec.labourId = labourId;
     }
+    // Each value goes under its own column header, so the order of the sheet's columns does not matter.
+    var header = values[0].map(function (h) { return String(h).trim(); });
     var rows = lines.map(function (l, i) {
       var qty = Number(l.qty), rate = Number(l.rate), gst = Number(l.gst || 0) / 100;
       var base = woAppMoney_(qty * rate), tax = woAppMoney_(base * gst);
-      return [labourId, lastSr + i + 1, found.rec.woId, woAppSafe_(l.labour), woAppSafe_(l.uom),
-        qty, woAppSafe_(l.remarks), rate, base, gst, tax, woAppMoney_(base + tax), '',
-        woAppSafe_(l.finalName), user.email, now];
+      var byHeader = {
+        'ID': labourId, 'SR No.': lastSr + i + 1, 'WO ID No.': found.rec.woId, 'Labour': woAppSafe_(l.labour), 'UOM': woAppSafe_(l.uom),
+        'Qty': qty, 'New Labour Creation': woAppSafe_(l.newLabour), 'Remarks': woAppSafe_(l.remarks), 'Proposed Rate': rate, 'Base Amount': base,
+        'GST': gst, 'Tax Amount': tax, 'Total Amount': woAppMoney_(base + tax), 'Task Allocation': '',
+        'Final Labour Name': woAppSafe_(l.finalName), 'Entered By': user.email, 'Entry Date': now
+      };
+      return header.map(function (h) { return byHeader.hasOwnProperty(h) ? byHeader[h] : ''; });
     });
     sheet.getRange(values.length + 1, 1, rows.length, rows[0].length).setValues(rows);
     woAppAppendMaster_(WOAPP_SHEET.LABOURS, newNames, user.email);

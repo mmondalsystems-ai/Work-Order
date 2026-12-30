@@ -146,11 +146,12 @@ def main():
     check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": []}), "No labour lines"), "empty labour refused")
     check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Plumber", "uom": "NOS", "qty": 1, "rate": 1}]}), "not in the Labour Master"), "labour must be in master")
     lines = L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [
-        {"labour": "mason", "uom": "nos", "qty": 10, "rate": 100, "gst": 18, "remarks": ""},
-        {"labour": "", "uom": "CUM", "qty": 2.5, "rate": 40, "gst": 0, "remarks": "Welder"}]})
+        {"labour": "mason", "uom": "nos", "qty": 10, "rate": 100, "gst": 18, "newLabour": "", "remarks": "Site A"},
+        {"labour": "", "uom": "CUM", "qty": 2.5, "rate": 40, "gst": 0, "newLabour": "Welder", "remarks": ""}]})
     check(len(lines) == 2 and lines[0]["labourId"] == 1 and lines[1]["labourId"] == 1, "labour ID 1 shared by every line of WO 1")
     check(lines[0]["labour"] == "Mason" and lines[0]["uom"] == "NOS" and lines[0]["total"] == 1180 and lines[0]["gst"] == 18, "line maths")
-    check(lines[1]["labour"] == "Welder" and lines[1]["total"] == 100, "new labour name created from Remarks")
+    check(lines[1]["labour"] == "Welder" and lines[1]["total"] == 100, "new labour name created from New Labour Creation")
+    check(lines[0]["remarks"] == "Site A" and lines[0]["newLabour"] == "" and lines[1]["newLabour"] == "Welder" and lines[1]["remarks"] == "", "Remarks and New Labour Creation are separate fields")
     check("Welder" in L.woAppGetData(ADMIN, "")["labours"], "new labour name is in the master")
     L.woAppAddLabour("req@oswalgroup.net", {"woId": 2, "lines": [{"labour": "Helper", "uom": "NOS", "qty": 1, "rate": 10, "gst": 5}]})
     check(L.woAppGetLabour(ADMIN, 2)[0]["labourId"] == 2, "WO 2 gets labour ID 2")
@@ -191,7 +192,9 @@ def main():
     check(act("backup.person@oswalgroup.net", 1, "wbs")["success"], "backup approver can act on wbs")
     r = act("pradip.acharya@oswalgroup.net", 1, "highrise")
     check(not r["success"] and "WO No.(ERP) is required" in r["error"], "extra field required")
-    check(act("pradip.acharya@oswalgroup.net", 1, "highrise", {"woNo": "ERP-77"})["success"], "highrise with WO No.")
+    r = act("pradip.acharya@oswalgroup.net", 1, "highrise", {"woNo": "ERP-77"})
+    check(not r["success"] and "Link is required" in r["error"], "highrise needs the Link too")
+    check(act("pradip.acharya@oswalgroup.net", 1, "highrise", {"woNo": "ERP-77", "link": "https://x"})["success"], "highrise with WO No. and Link")
     check(act("sourav.mondal@oswalgroup.net", 1, "siteVer")["success"], "site verification")
     adv = act(ADMIN, 1, "advance")
     check(not adv["success"] and "Final Verification" in adv["error"], "Advance Payment waits for Final Verification")
@@ -206,9 +209,7 @@ def main():
     check(act(ADMIN, 1, "finalVer")["success"] and act(ADMIN, 1, "advance")["success"], "final verification, then advance payment")
     for k in ("print", "sentSite", "returned"):
         check(act(ADMIN, 1, k)["success"], k + " done")
-    r = act(ADMIN, 1, "file")
-    check(not r["success"] and "Link is required" in r["error"], "file stage needs a link")
-    check(act(ADMIN, 1, "file", {"link": "https://x"})["success"], "file stage done")
+    check(act(ADMIN, 1, "file")["success"], "file stage done (no link needed any more)")
     w = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == 1][0]
     check(w["status"] == "Done", "WO is Done after every applicable stage")
     check(raises(lambda: L.woAppCancelRequest(ADMIN, {"woId": 1, "reason": "x"}), "completed WO cannot be cancelled"), "a Done WO cannot be cancelled")
@@ -250,7 +251,7 @@ def main():
 
     # ---------------- sync SQL ----------------
     flat = rpc("select wo_flat_request(1) as f")["f"]
-    check(flat["woId"] == 1 and flat["project"] == "Orchard Amritaya" and flat["highrise.woNo"] == "ERP-77" and flat["file.link"] == "https://x"
+    check(flat["woId"] == 1 and flat["project"] == "Orchard Amritaya" and flat["highrise.woNo"] == "ERP-77" and flat["highrise.link"] == "https://x" and "file.link" not in flat
           and flat["approval.planned"].startswith("2026-12-22") and flat["validTill"] == "2027-03-31" and flat["advancePct"] == "10%"
           and flat["cancelled"] == "No" and flat["status"] == "Done", "wo_flat_request has the Code.gs field keys")
     ch = rpc("select wo_changes_since(null, 0, 2) as c")["c"]

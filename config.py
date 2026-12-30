@@ -46,7 +46,7 @@ STAGE_DEFS = [
     {"key": "task", "name": "Task Allocation Stage", "done": "Done", "lines": True},
     {"key": "wbs", "name": "WBS Stage", "done": "Done"},
     {"key": "highrise", "name": "WO Prepare in Highrise Stage", "done": "Done",
-     "extra": [{"key": "woNo", "label": "WO No.(ERP)"}]},
+     "extra": [{"key": "woNo", "label": "WO No.(ERP)"}, {"key": "link", "label": "Link"}]},
     {"key": "siteVer", "name": "Site Verification Stage", "done": "Done"},
     {"key": "acsVer", "name": "Accounts Verification Stage", "done": "Done"},
     {"key": "mmVer", "name": "Marketing Or Maintenance Verification Stage", "done": "Done"},
@@ -58,7 +58,7 @@ STAGE_DEFS = [
     {"key": "sentSite", "name": "WO Sent to Site Stage", "done": "Done"},
     {"key": "sentCon", "name": "WO Sent to Contractor Stage", "done": "Done"},
     {"key": "returned", "name": "WO Return to Purchase Dept. Stage", "done": "Done"},
-    {"key": "file", "name": "WO File Stage", "done": "Done", "extra": [{"key": "link", "label": "Link"}]},
+    {"key": "file", "name": "WO File Stage", "done": "Done"},
 ]
 STAGE_BY_KEY = {s["key"]: s for s in STAGE_DEFS}
 

@@ -110,7 +110,7 @@ create index if not exists wo_requests_project_idx on wo_requests (project);
 create index if not exists wo_requests_updated_idx on wo_requests (updated_at);
 
 -- One row per WO per applicable stage (the stage columns of the old wide sheet).
---   highrise -> extras {"woNo": "..."}      file -> extras {"link": "..."}
+--   highrise -> extras {"woNo": "...", "link": "..."}
 create table if not exists wo_request_stages (
   wo_id       integer not null references wo_requests (wo_id) on delete cascade,
   stage_key   text not null,
@@ -134,7 +134,8 @@ create table if not exists wo_labour (
   labour         text not null default '',
   uom            text not null default '',
   qty            numeric(14,3) not null default 0,
-  remarks        text not null default '',        -- "Remarks OR New Labour Creation"
+  new_labour     text not null default '',        -- "New Labour Creation" (a typed new name)
+  remarks        text not null default '',        -- "Remarks" (free note)
   rate           numeric(14,2) not null default 0,
   base_amount    numeric(14,2) not null default 0,
   gst            numeric(9,6) not null default 0,  -- a fraction, like the sheet (0.18 = 18%)

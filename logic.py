@@ -527,7 +527,7 @@ def _labour_out(r):
         "id": str(r["sr_no"]), "labourId": r["labour_id"], "labour": r["final_name"] or r["labour"],
         "uom": r["uom"], "qty": num(r["qty"]), "rate": num(r["rate"]), "base": num(r["base_amount"]),
         "gst": math.floor(float(r["gst"]) * 10000 + 0.5) / 100, "tax": num(r["tax_amount"]),
-        "total": num(r["total_amount"]), "remarks": r["remarks"], "taskAllocation": r["task_allocation"],
+        "total": num(r["total_amount"]), "newLabour": r["new_labour"], "remarks": r["remarks"], "taskAllocation": r["task_allocation"],
         "finalName": r["final_name"],
     }
 
@@ -848,12 +848,12 @@ def woAppAddLabour(email, payload):
         if not lines:
             raise UserError("No labour lines to save.")
         # Labour comes from the Labour Master. If the name is not there, the user types it in
-        # "Remarks OR New Labour Creation" and it is added to the Labour Master for everyone.
+        # "New Labour Creation" and it is added to the Labour Master for everyone. "Remarks" is a free note.
         labour_list = _master(cur, "labour")
         new_names = []
         clean = []
         for i, l in enumerate(lines):
-            sel, typed, uom = s(l.get("labour")), s(l.get("remarks")), _pick(C.UOMS, l.get("uom"))
+            sel, typed, note, uom = s(l.get("labour")), s(l.get("newLabour")), s(l.get("remarks")), _pick(C.UOMS, l.get("uom"))
             try:
                 qty, rate, gst = float(l.get("qty")), float(l.get("rate")), float(l.get("gst") or 0)
             except (TypeError, ValueError):
@@ -864,16 +864,16 @@ def woAppAddLabour(email, payload):
                 final = _pick(labour_list, sel)
                 if not final:
                     raise UserError('Line %d: "%s" is not in the Labour Master. Leave Labour empty and type the new name '
-                                    'in Remarks OR New Labour Creation.' % (i + 1, sel))
+                                    'in New Labour Creation.' % (i + 1, sel))
                 sel = final
             else:
                 if not typed:
-                    raise UserError("Line %d: pick a Labour, or type a new name in Remarks OR New Labour Creation." % (i + 1))
+                    raise UserError("Line %d: pick a Labour, or type a new name in New Labour Creation." % (i + 1))
                 final = _pick(labour_list, typed) or typed
                 if not _pick(labour_list, final):
                     labour_list.append(final)
                     new_names.append(final)
-            clean.append({"labour": sel, "uom": uom, "qty": qty, "rate": rate, "gst": gst, "remarks": typed, "final": final})
+            clean.append({"labour": sel, "uom": uom, "qty": qty, "rate": rate, "gst": gst, "newLabour": typed, "remarks": note, "final": final})
 
         # One Labour ID per WO, given with its first labour line and shared by every line of that WO (1,1,1...).
         labour_id = int(rec["labourId"] or 0)
@@ -891,10 +891,10 @@ def woAppAddLabour(email, payload):
             base = money(l["qty"] * l["rate"])
             tax = money(base * (l["gst"] / 100))
             cur.execute(
-                """insert into wo_labour (labour_id, wo_id, labour, uom, qty, remarks, rate, base_amount, gst,
+                """insert into wo_labour (labour_id, wo_id, labour, uom, qty, new_labour, remarks, rate, base_amount, gst,
                        tax_amount, total_amount, task_allocation, final_name, entered_by, entry_date)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s,%s,%s)""",
-                (labour_id, rec["woId"], _safe(l["labour"]), _safe(l["uom"]), l["qty"], _safe(l["remarks"]),
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s,%s,%s)""",
+                (labour_id, rec["woId"], _safe(l["labour"]), _safe(l["uom"]), l["qty"], _safe(l["newLabour"]), _safe(l["remarks"]),
                  l["rate"], base, l["gst"] / 100, tax, money(base + tax), _safe(l["final"]), user["email"], n))
         _append_master(cur, "labour", new_names, user["email"])
         _update_amount(cur, rec)
