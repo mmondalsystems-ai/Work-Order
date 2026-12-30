@@ -1028,6 +1028,18 @@
     .te-line { background: #fbfdfc; border: 1px solid #e3eee7 !important; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
     .te-info b { color: #0d2a20; }
     .te-tools { background: #f4faf6; }
+
+    /* Laptop / desktop: the left menu is hidden and slides in when the mouse touches the left edge,
+       so the whole screen is used by the page. (Phones keep the normal menu button.) */
+    #sidebarHot { display: none; }
+    @media (min-width: 761px) {
+      #sidebar { position: fixed !important; left: 0; top: 0; bottom: 0; height: 100vh !important; width: 262px !important; z-index: 45; transform: translateX(-100%); transition: transform .22s ease, box-shadow .22s ease; box-shadow: none !important; background: rgba(247,252,249,.98) !important; }
+      body.sidebar-peek #sidebar { transform: translateX(0); box-shadow: 18px 0 50px rgba(20,60,40,.25) !important; }
+      #sidebarHot { display: block; position: fixed; left: 0; top: 0; bottom: 0; width: 12px; z-index: 44; cursor: e-resize; }
+      #sidebarHot::after { content: ''; position: absolute; left: 0; top: 50%; width: 5px; height: 72px; margin-top: -36px; border-radius: 0 6px 6px 0; background: linear-gradient(180deg, #1b9a6c, #0c5a42); opacity: .55; transition: opacity .2s ease, width .2s ease; }
+      #sidebarHot:hover::after, body.sidebar-peek #sidebarHot::after { opacity: 1; width: 7px; }
+      #main { width: 100%; }
+    }
   </style>
     <title>WO Approval Tracker</title>
   <script src="/static/shim.js"></script>
@@ -1035,6 +1047,7 @@
 <body>
   <div id="mobileOverlay" onclick="toggleMobileMenu(false)"></div>
   <div id="app">
+    <div id="sidebarHot" aria-hidden="true"></div>
     <div id="sidebar">
       <div class="brand">
         <div class="logo"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c0-6 0-9 0-12M12 14c-4 0-7-2-8-6 4 0 7 2 8 6zM12 12c0-4 3-7 8-8 0 4-3 7-8 8z"/></svg></div>
@@ -1134,6 +1147,21 @@
     var open = typeof force === 'boolean' ? force : !document.body.classList.contains('mobile-nav-open');
     document.body.classList.toggle('mobile-nav-open', open);
   }
+  // Laptop / desktop menu: slides in when the mouse touches the left edge, hides when the mouse leaves it.
+  (function () {
+    var hot = document.getElementById('sidebarHot'), side = document.getElementById('sidebar'), timer = null;
+    if (!hot || !side) return;
+    var wide = function () { return window.matchMedia('(min-width: 761px)').matches; };
+    var show = function () { if (!wide()) return; clearTimeout(timer); document.body.classList.add('sidebar-peek'); };
+    var hide = function (delay) { clearTimeout(timer); timer = setTimeout(function () { document.body.classList.remove('sidebar-peek'); }, delay); };
+    hot.addEventListener('mouseenter', show);
+    hot.addEventListener('mouseleave', function () { hide(450); });
+    side.addEventListener('mouseenter', function () { clearTimeout(timer); });
+    side.addEventListener('mouseleave', function () { hide(250); });
+    hot.addEventListener('click', function () { if (document.body.classList.contains('sidebar-peek')) hide(0); else show(); });   // touch screens
+    side.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.nav-item')) hide(120); });           // after choosing a page
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(0); });
+  })();
   function navigate(page) {
     currentPage = page;
     selected = {};
