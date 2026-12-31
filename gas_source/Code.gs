@@ -61,7 +61,7 @@ var WOAPP_SUBCOLS = [['approver', 'Approver'], ['planned', 'Planned Date'], ['ac
   ['delay', 'Delay (days)'], ['status', 'Status'], ['approvedBy', 'Approved By']];
 /** Column headers that were renamed. Existing sheets are renamed in place (the data stays in the column). */
 var WOAPP_HEADER_RENAMES = { 'Remarks OR New Labour Creation': 'New Labour Creation' };
-var WOAPP_LABOUR_HEADERS = ['ID', 'SR No.', 'WO ID No.', 'Labour', 'UOM', 'Qty', 'New Labour Creation', 'Remarks',
+var WOAPP_LABOUR_HEADERS = ['ID', 'SR No.', 'WO ID No.', 'Labour', 'UOM', 'Qty', 'New Labour Creation',
   'Proposed Rate', 'Base Amount', 'GST', 'Tax Amount', 'Total Amount', 'Task Allocation', 'Final Labour Name',
   'Entered By', 'Entry Date'];
 
@@ -106,7 +106,7 @@ function woAppGetData(asEmail) {
     stages: WOAPP_STAGE_DEFS,
     requests: requests,
     myStageKeys: myStageKeys,
-    canAddTask: woAppIsStageUser_('task', user, ctx),
+    canAddTask: true,   // anyone can add a task name (always capitals, no duplicates)
     requestableProjects: WOAPP_PROJECTS.filter(function (p) {
       return user.isAdmin || woAppHasAccess_(WOAPP_ACCESS.newEntry, p, 'ALL', user.email, ctx);
     }),
@@ -196,15 +196,19 @@ function woAppAddMaster(payload) {
     var user = woAppUser_(payload.asEmail);
     var tab = { contractor: WOAPP_SHEET.CONTRACTORS, task: WOAPP_SHEET.TASKS }[payload.kind];
     if (!tab) throw new Error('Names cannot be added to this master here.');
-    if (payload.kind === 'task' && !woAppIsStageUser_('task', user, woAppContext_())) {
-      throw new Error('Only Task Allocation approvers can add a task name.');
-    }
     var name = woAppMasterName_(payload.name);
     if (!name) throw new Error('Enter a name.');
     if (woAppPick_(woAppMaster_(tab), name)) throw new Error('"' + name + '" is already in the master.');
     woAppAppendMaster_(tab, [name], user.email);
     return woAppMaster_(tab);
   });
+}
+
+/** Fresh master lists (sheet edits and names added from the portal), so dropdowns always show every name. */
+function woAppGetMasters() {
+  return {
+    contractors: woAppMaster_(WOAPP_SHEET.CONTRACTORS), tasks: woAppMaster_(WOAPP_SHEET.TASKS), labours: woAppMaster_(WOAPP_SHEET.LABOURS)
+  };
 }
 
 /* ---------------- Config, access, people ---------------- */
@@ -524,7 +528,8 @@ function woAppActOnStage_(woId, stageKey, extraFields, user) {
     var distinct = [];
     lines.forEach(function (l) {
       var sr = String(l['SR No.']);
-      var wanted = given[sr] !== undefined && String(given[sr]).trim() !== '' ? given[sr] : one;
+      // The task chosen at Labour Entry is the default; the approver may change it here.
+      var wanted = given[sr] !== undefined && String(given[sr]).trim() !== '' ? given[sr] : (one || l['Task Allocation']);
       var name = woAppPick_(tasks, wanted);
       if (!name) throw new Error('Labour line ' + sr + ' (' + (l['Final Labour Name'] || l['Labour']) + '): pick a Task Name from the Task Master.');
       allocation[sr] = name;
@@ -629,7 +634,6 @@ function woAppGetLabour(woId) {
       base: r['Base Amount'], gst: Math.round(Number(r['GST']) * 10000) / 100, tax: r['Tax Amount'],
       total: r['Total Amount'],
       newLabour: r['New Labour Creation'] !== undefined ? r['New Labour Creation'] : r['Remarks OR New Labour Creation'],
-      remarks: r['New Labour Creation'] !== undefined ? r['Remarks'] : '',
       taskAllocation: r['Task Allocation'], finalName: r['Final Labour Name'] };
   });
 }
@@ -657,13 +661,16 @@ function woAppAddLabour(payload) {
     var lastSr = values.slice(1).reduce(function (m, r) { return Math.max(m, Number(r[1]) || 0); }, 0);
     var now = new Date();
     // Labour comes from the Labour Master. If the name is not there, the user types it in "New Labour Creation"
-    // and it is added to the Labour Master so everyone can pick it next time. "Remarks" is a free note.
-    var labourList = woAppMaster_(WOAPP_SHEET.LABOURS), newNames = [];
+    // and it is added to the Labour Master so everyone can pick it next time.
+    var labourList = woAppMaster_(WOAPP_SHEET.LABOURS), taskList = woAppMaster_(WOAPP_SHEET.TASKS), newNames = [];
     lines = lines.map(function (l, i) {
-      var sel = String(l.labour || '').trim(), typed = String(l.newLabour || '').trim(), note = String(l.remarks || '').trim(), uom = woAppPick_(WOAPP_UOMS, l.uom);
+      var sel = String(l.labour || '').trim(), typed = String(l.newLabour || '').trim(), uom = woAppPick_(WOAPP_UOMS, l.uom);
       if (!uom || !(Number(l.qty) > 0) || !(Number(l.rate) >= 0) || !(Number(l.gst || 0) >= 0)) {
         throw new Error('Line ' + (i + 1) + ': Labour, UOM, Qty and Rate are required (UOM must be from the list).');
       }
+      // The task is chosen here, at Labour Entry. The Task Allocation stage only re-verifies it (and may change it).
+      var task = woAppPick_(taskList, l.task);
+      if (!task) throw new Error('Line ' + (i + 1) + ': pick a Task from the Task Master (use Add Task in the Task Master page if it is new).');
       var finalName;
       if (sel) {
         finalName = woAppPick_(labourList, sel);
@@ -674,7 +681,7 @@ function woAppAddLabour(payload) {
         finalName = woAppPick_(labourList, typed) || typed;
         if (!woAppPick_(labourList, finalName)) { labourList.push(finalName); newNames.push(finalName); }
       }
-      return { labour: sel, uom: uom, qty: l.qty, rate: l.rate, gst: l.gst, newLabour: typed, remarks: note, finalName: finalName };
+      return { labour: sel, uom: uom, qty: l.qty, rate: l.rate, gst: l.gst, newLabour: typed, task: task, finalName: finalName };
     });
     // One Labour ID per WO, given with its first labour line and shared by every line of that WO (1,1,1...). It never changes.
     var labourId = Number(found.rec.labourId) || 0;
@@ -690,8 +697,8 @@ function woAppAddLabour(payload) {
       var base = woAppMoney_(qty * rate), tax = woAppMoney_(base * gst);
       var byHeader = {
         'ID': labourId, 'SR No.': lastSr + i + 1, 'WO ID No.': found.rec.woId, 'Labour': woAppSafe_(l.labour), 'UOM': woAppSafe_(l.uom),
-        'Qty': qty, 'New Labour Creation': woAppSafe_(l.newLabour), 'Remarks': woAppSafe_(l.remarks), 'Proposed Rate': rate, 'Base Amount': base,
-        'GST': gst, 'Tax Amount': tax, 'Total Amount': woAppMoney_(base + tax), 'Task Allocation': '',
+        'Qty': qty, 'New Labour Creation': woAppSafe_(l.newLabour), 'Proposed Rate': rate, 'Base Amount': base,
+        'GST': gst, 'Tax Amount': tax, 'Total Amount': woAppMoney_(base + tax), 'Task Allocation': woAppSafe_(l.task),
         'Final Labour Name': woAppSafe_(l.finalName), 'Entered By': user.email, 'Entry Date': now
       };
       return header.map(function (h) { return byHeader.hasOwnProperty(h) ? byHeader[h] : ''; });

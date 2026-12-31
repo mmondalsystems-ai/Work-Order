@@ -527,7 +527,7 @@ def _labour_out(r):
         "id": str(r["sr_no"]), "labourId": r["labour_id"], "labour": r["final_name"] or r["labour"],
         "uom": r["uom"], "qty": num(r["qty"]), "rate": num(r["rate"]), "base": num(r["base_amount"]),
         "gst": math.floor(float(r["gst"]) * 10000 + 0.5) / 100, "tax": num(r["tax_amount"]),
-        "total": num(r["total_amount"]), "newLabour": r["new_labour"], "remarks": r["remarks"], "taskAllocation": r["task_allocation"],
+        "total": num(r["total_amount"]), "newLabour": r["new_labour"], "taskAllocation": r["task_allocation"],
         "finalName": r["final_name"],
     }
 
@@ -560,7 +560,7 @@ def woAppGetData(email, as_email=""):
             "stages": C.STAGE_DEFS,
             "requests": requests,
             "myStageKeys": my_keys,
-            "canAddTask": _is_stage_user("task", user, ctx),
+            "canAddTask": True,
             "requestableProjects": [p for p in C.PROJECTS
                                     if user["isAdmin"] or _has_access(C.ACCESS["newEntry"], p, "ALL", user["email"], ctx)],
             "projects": C.PROJECTS, "types": C.TYPES, "materialTypes": C.MATERIAL_TYPES, "varieties": C.VARIETIES,
@@ -570,7 +570,7 @@ def woAppGetData(email, as_email=""):
 
 
 def woAppAddMaster(email, payload):
-    """kind: 'contractor' (anyone) | 'task' (Task Allocation approvers and admins only)."""
+    """kind: 'contractor' | 'task' - anyone can add; names are always capitals with no duplicates."""
     with db.connection() as conn:
         cur = conn.cursor()
         _lock(cur)
@@ -578,8 +578,6 @@ def woAppAddMaster(email, payload):
         kind = payload.get("kind")
         if kind not in ("contractor", "task"):
             raise UserError("Names cannot be added to this master here.")
-        if kind == "task" and not _is_stage_user("task", user, _context(cur)):
-            raise UserError("Only Task Allocation approvers can add a task name.")
         name = _master_name(payload.get("name"))
         if not name:
             raise UserError("Enter a name.")
@@ -587,6 +585,14 @@ def woAppAddMaster(email, payload):
             raise UserError('"' + name + '" is already in the master.')
         _append_master(cur, kind, [name], user["email"])
         return _master(cur, kind)
+
+
+def woAppGetMasters(email, as_email=""):
+    """Fresh master lists, so dropdowns always show names added from the portal or typed in the sheet."""
+    _user(email, as_email)
+    with db.connection() as conn:
+        cur = conn.cursor()
+        return {"contractors": _master(cur, "contractor"), "tasks": _master(cur, "task"), "labours": _master(cur, "labour")}
 
 
 def woAppSubmitRequest(email, payload):
@@ -698,7 +704,8 @@ def _act_on_stage(cur, wo_id, stage_key, extra_fields, user):
         distinct = []
         for l in lines:
             sr = str(l["sr_no"])
-            wanted = given[sr] if (sr in given and s(given[sr]) != "") else one
+            # The task chosen at Labour Entry is the default; the approver may change it here.
+            wanted = given[sr] if (sr in given and s(given[sr]) != "") else (one or l["task_allocation"])
             name = _pick(tasks, wanted)
             if not name:
                 raise UserError("Labour line %s (%s): pick a Task Name from the Task Master."
@@ -848,18 +855,23 @@ def woAppAddLabour(email, payload):
         if not lines:
             raise UserError("No labour lines to save.")
         # Labour comes from the Labour Master. If the name is not there, the user types it in
-        # "New Labour Creation" and it is added to the Labour Master for everyone. "Remarks" is a free note.
+        # "New Labour Creation" and it is added to the Labour Master for everyone.
         labour_list = _master(cur, "labour")
+        task_list = _master(cur, "task")
         new_names = []
         clean = []
         for i, l in enumerate(lines):
-            sel, typed, note, uom = s(l.get("labour")), s(l.get("newLabour")), s(l.get("remarks")), _pick(C.UOMS, l.get("uom"))
+            sel, typed, uom = s(l.get("labour")), s(l.get("newLabour")), _pick(C.UOMS, l.get("uom"))
             try:
                 qty, rate, gst = float(l.get("qty")), float(l.get("rate")), float(l.get("gst") or 0)
             except (TypeError, ValueError):
                 qty = rate = gst = float("nan")
             if not uom or not (qty > 0) or not (rate >= 0) or not (gst >= 0):
                 raise UserError("Line %d: Labour, UOM, Qty and Rate are required (UOM must be from the list)." % (i + 1))
+            # The task is chosen here, at Labour Entry. The Task Allocation stage only re-verifies it (and may change it).
+            task = _pick(task_list, l.get("task"))
+            if not task:
+                raise UserError("Line %d: pick a Task from the Task Master (use Add Task in the Task Master page if it is new)." % (i + 1))
             if sel:
                 final = _pick(labour_list, sel)
                 if not final:
@@ -873,7 +885,7 @@ def woAppAddLabour(email, payload):
                 if not _pick(labour_list, final):
                     labour_list.append(final)
                     new_names.append(final)
-            clean.append({"labour": sel, "uom": uom, "qty": qty, "rate": rate, "gst": gst, "newLabour": typed, "remarks": note, "final": final})
+            clean.append({"labour": sel, "uom": uom, "qty": qty, "rate": rate, "gst": gst, "newLabour": typed, "task": task, "final": final})
 
         # One Labour ID per WO, given with its first labour line and shared by every line of that WO (1,1,1...).
         labour_id = int(rec["labourId"] or 0)
@@ -891,11 +903,11 @@ def woAppAddLabour(email, payload):
             base = money(l["qty"] * l["rate"])
             tax = money(base * (l["gst"] / 100))
             cur.execute(
-                """insert into wo_labour (labour_id, wo_id, labour, uom, qty, new_labour, remarks, rate, base_amount, gst,
+                """insert into wo_labour (labour_id, wo_id, labour, uom, qty, new_labour, rate, base_amount, gst,
                        tax_amount, total_amount, task_allocation, final_name, entered_by, entry_date)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s,%s,%s)""",
-                (labour_id, rec["woId"], _safe(l["labour"]), _safe(l["uom"]), l["qty"], _safe(l["newLabour"]), _safe(l["remarks"]),
-                 l["rate"], base, l["gst"] / 100, tax, money(base + tax), _safe(l["final"]), user["email"], n))
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (labour_id, rec["woId"], _safe(l["labour"]), _safe(l["uom"]), l["qty"], _safe(l["newLabour"]),
+                 l["rate"], base, l["gst"] / 100, tax, money(base + tax), _safe(l["task"]), _safe(l["final"]), user["email"], n))
         _append_master(cur, "labour", new_names, user["email"])
         _update_amount(cur, rec)
         return [_labour_out(r) for r in _labour_rows(cur, rec["woId"])]
@@ -940,6 +952,7 @@ def woAppDeleteLabour(email, payload):
 API = {
     "woAppGetData": (woAppGetData, True),
     "woAppAddMaster": (woAppAddMaster, True),
+    "woAppGetMasters": (woAppGetMasters, True),
     "woAppSubmitRequest": (woAppSubmitRequest, True),
     "woAppActOnStages": (woAppActOnStages, True),
     "woAppCancelRequest": (woAppCancelRequest, True),

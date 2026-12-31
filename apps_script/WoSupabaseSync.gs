@@ -44,7 +44,7 @@ var WoSync_PERCENT_KEYS = { tds: 1, advancePct: 1 };
 // Labour Entry: flat key (Supabase) -> sheet header
 var WoSync_LABOUR_MAP = {
   labourId: 'ID', srNo: 'SR No.', woId: 'WO ID No.', labour: 'Labour', uom: 'UOM', qty: 'Qty',
-  newLabour: 'New Labour Creation', remarks: 'Remarks', rate: 'Proposed Rate', base: 'Base Amount', gst: 'GST',
+  newLabour: 'New Labour Creation', rate: 'Proposed Rate', base: 'Base Amount', gst: 'GST',
   tax: 'Tax Amount', total: 'Total Amount', taskAllocation: 'Task Allocation', finalName: 'Final Labour Name',
   enteredBy: 'Entered By', entryDate: 'Entry Date'
 };

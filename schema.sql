@@ -135,7 +135,7 @@ create table if not exists wo_labour (
   uom            text not null default '',
   qty            numeric(14,3) not null default 0,
   new_labour     text not null default '',        -- "New Labour Creation" (a typed new name)
-  remarks        text not null default '',        -- "Remarks" (free note)
+  remarks        text not null default '',        -- not used by the app any more (kept so no old data is lost)
   rate           numeric(14,2) not null default 0,
   base_amount    numeric(14,2) not null default 0,
   gst            numeric(9,6) not null default 0,  -- a fraction, like the sheet (0.18 = 18%)

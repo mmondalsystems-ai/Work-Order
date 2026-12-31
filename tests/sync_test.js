@@ -116,7 +116,7 @@ check(cell(1, 'WO Sent to Contractor Stage - Planned Date') === '', 'a stage tha
 check(Number(cell(1, 'Labour ID')) === 1 && Number(cell(1, 'WO Amount')) === 1280, 'Labour ID and amount written');
 check(sheets['SYNC_STATE'].getLastRow() - 1 === dbCount, 'SYNC_STATE has one snapshot per WO');
 const lr = []; for (let r = 2; r <= LB.getLastRow(); r++) if (Number(LB._get(r, 3)) === 1) lr.push(r);
-check(lr.length === 2 && LB._get(lr[0], 4) === 'Mason' && LB._get(lr[0], LH.indexOf('Task Allocation') + 1) === 'PLASTERING' && Number(LB._get(lr[0], LH.indexOf('Total Amount') + 1)) === 1180 && LB._get(lr[0], LH.indexOf('Remarks') + 1) === 'Site A', 'labour lines of WO 1 (task allocation, totals)');
+check(lr.length === 2 && LB._get(lr[0], 4) === 'Mason' && LB._get(lr[0], LH.indexOf('Task Allocation') + 1) === 'PLASTERING' && Number(LB._get(lr[0], LH.indexOf('Total Amount') + 1)) === 1180, 'labour lines of WO 1 (task allocation, totals)');
 check(sheets['Master Additions'] && sheets['Master Additions'].getLastRow() >= 3, 'names added in the app are on the Master Additions tab');
 const adds = sheets['Master Additions'].g.slice(1).map(r => r[0] + '|' + r[1]);
 check(adds.indexOf('Contractor Master|NEW CON') !== -1 && adds.indexOf('Task Master|NEW TASK') !== -1 && adds.indexOf('Labour Master|Welder') !== -1, 'Master Additions lists the contractor, task and labour added in the app');
@@ -179,7 +179,7 @@ set('Advance Percentage', 0); set('WO Valid Till', new Date(2027, 1, 1)); set('S
 set('Entry Timestamp', new Date(2026, 11, 20, 9, 0, 0)); set('Approval Stage - Approver', 'Sandip Das'); set('Approval Stage - Status', 'Approved');
 set('Approval Stage - Planned Date', new Date(2026, 11, 21, 9, 0, 0)); set('WO Amount', 118);
 T.getRange(T.getLastRow() + 1, 1, 1, newRow.length).setValues([newRow]);
-LB.getRange(LB.getLastRow() + 1, 1, 1, LH.length).setValues([[77, 5000, 900, 'Mason', 'NOS', 1, '', '', 100, 100, 0.18, 18, 118, '', 'Mason', 'req@oswalgroup.net', new Date(2026, 11, 20, 9, 5, 0)]]);
+LB.getRange(LB.getLastRow() + 1, 1, 1, LH.length).setValues([[77, 5000, 900, 'Mason', 'NOS', 1, '', 100, 100, 0.18, 18, 118, '', 'Mason', 'req@oswalgroup.net', new Date(2026, 11, 20, 9, 5, 0)]]);
 const imsg = run('WoSync_import_()');
 check(/1 WO\(s\) imported/.test(imsg), 'import: ' + imsg.split('\n')[0]);
 const f900 = rpc('wo_flat_request', { p_wo_id: 900 });

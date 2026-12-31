@@ -226,7 +226,7 @@ function WO_format() {
     var lm = headerMap(l);
     Object.keys(lm).forEach(function (h) { style(l, lm[h], '#047857', 110); });
     ['ID', 'SR No.', 'WO ID No.'].forEach(function (h) { if (lm[h]) l.setColumnWidth(lm[h], 70); });
-    ['Labour', 'New Labour Creation', 'Remarks', 'Task Allocation', 'Final Labour Name'].forEach(function (h) { if (lm[h]) l.setColumnWidth(lm[h], 240); });
+    ['Labour', 'New Labour Creation', 'Task Allocation', 'Final Labour Name'].forEach(function (h) { if (lm[h]) l.setColumnWidth(lm[h], 240); });
     ['Proposed Rate', 'Base Amount', 'Tax Amount', 'Total Amount'].forEach(function (h) { format(l, h, '#,##0.00'); });
     format(l, 'GST', '0%');
     format(l, 'Entry Date', DATE_TIME, 150);

@@ -136,7 +136,7 @@ create or replace function wo_flat_labour(p_wo_id integer) returns jsonb
 language sql stable as $$
   select coalesce(jsonb_agg(jsonb_build_object(
            'srNo', l.sr_no, 'labourId', l.labour_id, 'woId', l.wo_id, 'labour', l.labour, 'uom', l.uom,
-           'qty', l.qty, 'newLabour', l.new_labour, 'remarks', l.remarks, 'rate', l.rate, 'base', l.base_amount, 'gst', l.gst,
+           'qty', l.qty, 'newLabour', l.new_labour, 'rate', l.rate, 'base', l.base_amount, 'gst', l.gst,
            'tax', l.tax_amount, 'total', l.total_amount, 'taskAllocation', l.task_allocation,
            'finalName', l.final_name, 'enteredBy', l.entered_by, 'entryDate', wo_ts(l.entry_date)
          ) order by l.sr_no), '[]'::jsonb)
@@ -358,11 +358,11 @@ begin
   end loop;
 
   for l in select * from jsonb_array_elements(coalesce(p -> 'labour', '[]'::jsonb)) loop
-    insert into wo_labour (sr_no, labour_id, wo_id, labour, uom, qty, new_labour, remarks, rate, base_amount, gst,
+    insert into wo_labour (sr_no, labour_id, wo_id, labour, uom, qty, new_labour, rate, base_amount, gst,
         tax_amount, total_amount, task_allocation, final_name, entered_by, entry_date)
     values ((l ->> 'srNo')::integer, coalesce(nullif(l ->> 'labourId', '')::integer, 0), wid,
         coalesce(l ->> 'labour', ''), coalesce(l ->> 'uom', ''), coalesce(nullif(l ->> 'qty', '')::numeric, 0),
-        coalesce(l ->> 'newLabour', ''), coalesce(l ->> 'remarks', ''), coalesce(nullif(l ->> 'rate', '')::numeric, 0),
+        coalesce(l ->> 'newLabour', ''), coalesce(nullif(l ->> 'rate', '')::numeric, 0),
         coalesce(nullif(l ->> 'base', '')::numeric, 0), coalesce(nullif(l ->> 'gst', '')::numeric, 0),
         coalesce(nullif(l ->> 'tax', '')::numeric, 0), coalesce(nullif(l ->> 'total', '')::numeric, 0),
         coalesce(l ->> 'taskAllocation', ''), coalesce(l ->> 'finalName', ''), coalesce(l ->> 'enteredBy', ''),

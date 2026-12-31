@@ -144,18 +144,17 @@ def main():
 
     # labour
     check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": []}), "No labour lines"), "empty labour refused")
-    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Plumber", "uom": "NOS", "qty": 1, "rate": 1}]}), "not in the Labour Master"), "labour must be in master")
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Plumber", "uom": "NOS", "task": "Plastering", "qty": 1, "rate": 1}]}), "not in the Labour Master"), "labour must be in master")
     lines = L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [
-        {"labour": "mason", "uom": "nos", "qty": 10, "rate": 100, "gst": 18, "newLabour": "", "remarks": "Site A"},
-        {"labour": "", "uom": "CUM", "qty": 2.5, "rate": 40, "gst": 0, "newLabour": "Welder", "remarks": ""}]})
+        {"labour": "mason", "uom": "nos", "task": "plastering", "qty": 10, "rate": 100, "gst": 18, "newLabour": ""},
+        {"labour": "", "uom": "CUM", "task": "Plastering", "qty": 2.5, "rate": 40, "gst": 0, "newLabour": "Welder"}]})
     check(len(lines) == 2 and lines[0]["labourId"] == 1 and lines[1]["labourId"] == 1, "labour ID 1 shared by every line of WO 1")
     check(lines[0]["labour"] == "Mason" and lines[0]["uom"] == "NOS" and lines[0]["total"] == 1180 and lines[0]["gst"] == 18, "line maths")
     check(lines[1]["labour"] == "Welder" and lines[1]["total"] == 100, "new labour name created from New Labour Creation")
-    check(lines[0]["remarks"] == "Site A" and lines[0]["newLabour"] == "" and lines[1]["newLabour"] == "Welder" and lines[1]["remarks"] == "", "Remarks and New Labour Creation are separate fields")
     check("Welder" in L.woAppGetData(ADMIN, "")["labours"], "new labour name is in the master")
-    L.woAppAddLabour("req@oswalgroup.net", {"woId": 2, "lines": [{"labour": "Helper", "uom": "NOS", "qty": 1, "rate": 10, "gst": 5}]})
+    L.woAppAddLabour("req@oswalgroup.net", {"woId": 2, "lines": [{"labour": "Helper", "uom": "NOS", "task": "Tiling", "qty": 1, "rate": 10, "gst": 5}]})
     check(L.woAppGetLabour(ADMIN, 2)[0]["labourId"] == 2, "WO 2 gets labour ID 2")
-    more = L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "qty": 1, "rate": 5, "gst": 0}]})
+    more = L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "task": "Tiling", "qty": 1, "rate": 5, "gst": 0}]})
     check(more[2]["labourId"] == 1, "later lines keep the WO's labour ID")
     w = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == 1][0]
     check(w["amount"] == 1285 and w["labourId"] == 1, "WO amount = sum of labour totals (1285)")
@@ -179,16 +178,18 @@ def main():
     check(act("somnath.mondal@oswalgroup.net", 1, "approval2")["success"], "2nd approval done")
     wbs = act(ADMIN, 1, "wbs")
     check(not wbs["success"] and "Task Allocation" in wbs["error"], "WBS blocked until Task Allocation is done")
-    r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {}})
-    check(not r["success"] and "pick a Task Name" in r["error"], "task allocation needs a task per line")
+    r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {L.woAppGetLabour(ADMIN, 1)[0]["id"]: "not a task"}})
+    check(not r["success"] and "pick a Task Name" in r["error"], "task allocation refuses a name that is not in the Task Master")
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]}), "pick a Task"), "labour entry needs a task")
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Mason", "uom": "NOS", "task": "Nope", "qty": 1, "rate": 1, "gst": 0}]}), "pick a Task"), "labour entry task must be in the Task Master")
     ids = [l["id"] for l in L.woAppGetLabour(ADMIN, 1)]
-    r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {ids[0]: "plastering", ids[1]: "Tiling"}})
-    check(r["success"], "task allocation with a different task per line")
+    r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {ids[1]: "Tiling"}})
+    check(r["success"], "task allocation keeps the Labour Entry task and lets the approver change a line")
     lab = L.woAppGetLabour(ADMIN, 1)
     check([l["taskAllocation"] for l in lab] == ["PLASTERING", "TILING"], "tasks saved per labour line (capitals)")
     w = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == 1][0]
     check(w["taskName"] == "PLASTERING, TILING", "Task Name column lists the distinct tasks")
-    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]}), "Only an admin"), "labour locked once Task Allocation is done")
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]}), "Only an admin"), "labour locked once Task Allocation is done")
     check(act("backup.person@oswalgroup.net", 1, "wbs")["success"], "backup approver can act on wbs")
     r = act("pradip.acharya@oswalgroup.net", 1, "highrise")
     check(not r["success"] and "WO No.(ERP) is required" in r["error"], "extra field required")
@@ -221,17 +222,18 @@ def main():
     check(w3["advanceRequired"] == "No" and w3["stages"]["approval"]["approver"] == "Sandip Das", "ACCOUNTS approver")
 
     # entry done + cancel
-    L.woAppAddLabour("req@oswalgroup.net", {"woId": r3["woId"], "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]})
+    L.woAppAddLabour("req@oswalgroup.net", {"woId": r3["woId"], "lines": [{"labour": "Mason", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]})
     check(L.woAppMarkEntryDone("req@oswalgroup.net", {"woId": r3["woId"]}), "WO Entry Done")
-    check(raises(lambda: L.woAppAddLabour(ADMIN, {"woId": r3["woId"], "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]}), "WO Entry is marked Done"), "entry done locks labour even for admins")
+    check(raises(lambda: L.woAppAddLabour(ADMIN, {"woId": r3["woId"], "lines": [{"labour": "Mason", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]}), "WO Entry is marked Done"), "entry done locks labour even for admins")
     check(raises(lambda: L.woAppCancelRequest("req@oswalgroup.net", {"woId": r3["woId"], "reason": "dup"}), "Cancel Permission"), "cancel needs permission")
     check(L.woAppCancelRequest("somnath.mondal@oswalgroup.net", {"woId": r3["woId"], "reason": "dup", "cancelDate": "2026-12-22"}), "Cancel Permission row of Stage Config works")
     w3 = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == r3["woId"]][0]
     check(w3["cancelled"] and w3["cancelledAt"] == "22-Dec-2026" and not w3["stages"]["approval"]["canAct"], "cancelled WO cannot be acted on")
 
     # masters
-    check(raises(lambda: L.woAppAddMaster("req@oswalgroup.net", {"kind": "task", "name": "New Task"}), "Only Task Allocation approvers"), "task add: approvers only")
-    check("NEW TASK" in L.woAppAddMaster("somnath.mondal@oswalgroup.net", {"kind": "task", "name": "New Task"}), "task add by a Task Allocation approver (stored in capitals)")
+    check("NEW TASK" in L.woAppAddMaster("req@oswalgroup.net", {"kind": "task", "name": "New Task"}), "anyone can add a task name (stored in capitals)")
+    check(raises(lambda: L.woAppAddMaster("somnath.mondal@oswalgroup.net", {"kind": "task", "name": " new  task"}), "already in the master"), "no duplicate task names")
+    check("NEW TASK" in L.woAppGetMasters("req@oswalgroup.net")["tasks"], "woAppGetMasters returns the latest names")
     check("NEW CON" in L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "New Con"}), "contractor add by anyone (stored in capitals)")
     check(raises(lambda: L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "new con"}), "already in the master"), "no duplicate master names")
     check(raises(lambda: L.woAppAddMaster("req@oswalgroup.net", {"kind": "contractor", "name": "  New   CON "}), "already in the master"), "no duplicate even with extra spaces / different case")
@@ -260,7 +262,7 @@ def main():
     check(rpc("select wo_changes_since(%s) as c", future)["c"]["requests"] == [], "an incremental pull with nothing new returns nothing")
     check(len(rpc("select wo_changes_since(%s) as c", ch["now"])["c"]["requests"]) >= 1, "the 10 second overlap re-sends very recent changes (harmless, the sheet writer is idempotent)")
     before = rpc("select clock_timestamp()::text as t")["t"]
-    L.woAppAddLabour("req@oswalgroup.net", {"woId": r2["woId"], "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]})
+    L.woAppAddLabour("req@oswalgroup.net", {"woId": r2["woId"], "lines": [{"labour": "Mason", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]})
     ch = rpc("select wo_changes_since(%s) as c", before)["c"]
     check(r2["woId"] in [r["woId"] for r in ch["requests"]] and len(ch["labour"][str(r2["woId"])]) == 2, "a labour change marks its WO as changed and sends its lines")
     before = rpc("select clock_timestamp()::text as t")["t"]
@@ -294,7 +296,7 @@ def main():
     check(nxt == 51, "after the import the next WO ID is 51 (got %s)" % nxt)
     flat = rpc("select wo_flat_request(50) as f")["f"]
     check(flat["approval.status"] == "Approved" and flat["highrise.woNo"] == "E1" and flat["userEmail"] == "req@oswalgroup.net", "imported values round-trip")
-    L.woAppAddLabour("req@oswalgroup.net", {"woId": 50, "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]})
+    L.woAppAddLabour("req@oswalgroup.net", {"woId": 50, "lines": [{"labour": "Mason", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]})
     check(L.woAppGetLabour(ADMIN, 50)[-1]["id"] == "71" and L.woAppGetLabour(ADMIN, 50)[-1]["labourId"] == 9, "labour numbers continue after the import")
 
     print()
