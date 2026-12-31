@@ -502,6 +502,7 @@ function woAppActOnStage_(woId, stageKey, extraFields, user) {
   var rec = found.rec;
   var def = woAppStage_(stageKey);
   if (rec.cancelled === 'Yes') throw new Error('This WO has been cancelled.');
+  if (rec.entryDone !== 'Yes') throw new Error('WO Entry is not marked Done yet. Mark the entry as done on the Labour Entry page first.');
   if (!woAppApplicable_(rec, stageKey)) throw new Error('This stage does not apply to this WO.');
   if (woAppDone_(rec, stageKey)) throw new Error('This stage is already marked ' + def.done + '.');
   var blocked = woAppBlockedBy_(rec, stageKey);

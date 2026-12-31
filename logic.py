@@ -672,6 +672,8 @@ def _act_on_stage(cur, wo_id, stage_key, extra_fields, user):
     extra_fields = extra_fields or {}
     if rec["cancelled"] == "Yes":
         raise UserError("This WO has been cancelled.")
+    if rec["entryDone"] != "Yes":
+        raise UserError("WO Entry is not marked Done yet. Mark the entry as done on the Labour Entry page first.")
     if not _applicable(rec, stage_key):
         raise UserError("This stage does not apply to this WO.")
     if _done(rec, stage_key):

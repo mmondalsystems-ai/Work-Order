@@ -1785,7 +1785,7 @@
             '<td>' + (l.taskAllocation ? esc(l.taskAllocation) : '<span class="restricted-note">Pending</span>') + '</td>' +
             '<td>' + (r.entryDone ? '' : '<button class="btn small danger" onclick="deleteLine(\'' + esc(l.id) + '\')">Remove</button>') + '</td></tr>';
         }).join('') || '<tr><td colspan="11"><div class="lab-empty">' + '<svg viewBox="0 0 24 24"><path d="M3 18h18M5 18a7 7 0 0114 0"/><path d="M12 7v4M9 18v-3M15 18v-3"/></svg>' + 'No items added</div></td></tr>') + '</table></div>' +
-        '<div class="lab-total"><span>Total: <b style="font-size:20px;">₹' + total.toLocaleString('en-IN') + '</b></span><small>Note: Task Allocation is entered later, in the Task Allocation Stage.</small></div>';
+        '<div class="lab-total"><span>Total: <b style="font-size:20px;">₹' + total.toLocaleString('en-IN') + '</b></span><small>Note: the WO enters the approval flow only after "WO Entry Done". The task of each line is re-verified in the Task Allocation Stage.</small></div>';
       if (r.entryDone) panel += '<div class="entry-done-bar done">&#10003; WO Entry Done' + (r.entryDoneAt ? ' on ' + esc(r.entryDoneAt) : '') + ' &mdash; labour is locked for this WO.</div>';
       else if (!r.cancelled) panel += '<div class="entry-done-bar"><div>Finished adding labour? Mark the entry as done. <b>After this, no more labour can be added.</b></div><button class="btn" id="entryDoneBtn" onclick="markEntryDone()"' + (!labourLines.length || pendingLines.length ? ' disabled title="Save at least one labour line first (and save pending lines)"' : '') + '>WO Entry Done</button></div>';
       if (pendingLines.length) {
@@ -1906,6 +1906,7 @@
     return live().filter(function (r) {
       var s = D.stages.filter(function (x) { return x.key === stageKey; })[0], sd = r.stages[stageKey];
       if (!sd || sd.status === s.done) return false;
+      if (!r.entryDone) return false;   // a WO joins the approval flow only after "WO Entry Done"
       // Every entry shows in the stage as soon as it is raised; it can be acted on only when the earlier stage is done.
       return (D.user.isAdmin || sd.isMyStage) && fltMatch(r, FLT.queue);
     }).sort(function (a, b) { return (a.stages[stageKey].plannedMs || 9e15) - (b.stages[stageKey].plannedMs || 9e15); });

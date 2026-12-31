@@ -161,6 +161,13 @@ def main():
     gone = L.woAppDeleteLabour("req@oswalgroup.net", {"woId": 1, "lineId": more[2]["id"]})
     check(len(gone) == 2, "labour line deleted")
 
+    # a WO is not in the approval flow until "WO Entry Done"
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]}), "pick a Task"), "labour entry needs a task")
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Mason", "uom": "NOS", "task": "Nope", "qty": 1, "rate": 1, "gst": 0}]}), "pick a Task"), "labour entry task must be in the Task Master")
+    r0 = L.woAppActOnStages("bikash.haldar@oswalgroup.net", {"items": [{"woId": 1, "stageKey": "approval", "extraFields": {}}]})["results"][0]
+    check(not r0["success"] and "WO Entry is not marked Done" in r0["error"], "no approval before WO Entry Done: %s" % r0.get("error"))
+    check(L.woAppMarkEntryDone("req@oswalgroup.net", {"woId": 1}), "WO 1 Entry Done")
+
     # approval order
     def act(who, wo, key, extra=None, expect_ok=True):
         res = L.woAppActOnStages(who, {"items": [{"woId": wo, "stageKey": key, "extraFields": extra or {}}]})["results"][0]
@@ -180,8 +187,6 @@ def main():
     check(not wbs["success"] and "Task Allocation" in wbs["error"], "WBS blocked until Task Allocation is done")
     r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {L.woAppGetLabour(ADMIN, 1)[0]["id"]: "not a task"}})
     check(not r["success"] and "pick a Task Name" in r["error"], "task allocation refuses a name that is not in the Task Master")
-    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Mason", "uom": "NOS", "qty": 1, "rate": 1, "gst": 0}]}), "pick a Task"), "labour entry needs a task")
-    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Mason", "uom": "NOS", "task": "Nope", "qty": 1, "rate": 1, "gst": 0}]}), "pick a Task"), "labour entry task must be in the Task Master")
     ids = [l["id"] for l in L.woAppGetLabour(ADMIN, 1)]
     r = act("somnath.mondal@oswalgroup.net", 1, "task", {"allocations": {ids[1]: "Tiling"}})
     check(r["success"], "task allocation keeps the Labour Entry task and lets the approver change a line")
@@ -189,7 +194,7 @@ def main():
     check([l["taskAllocation"] for l in lab] == ["PLASTERING", "TILING"], "tasks saved per labour line (capitals)")
     w = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == 1][0]
     check(w["taskName"] == "PLASTERING, TILING", "Task Name column lists the distinct tasks")
-    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]}), "Only an admin"), "labour locked once Task Allocation is done")
+    check(raises(lambda: L.woAppAddLabour("req@oswalgroup.net", {"woId": 1, "lines": [{"labour": "Helper", "uom": "NOS", "task": "plastering", "qty": 1, "rate": 1, "gst": 0}]}), "WO Entry is marked Done"), "labour locked once WO Entry is done")
     check(act("backup.person@oswalgroup.net", 1, "wbs")["success"], "backup approver can act on wbs")
     r = act("pradip.acharya@oswalgroup.net", 1, "highrise")
     check(not r["success"] and "WO No.(ERP) is required" in r["error"], "extra field required")
@@ -247,6 +252,9 @@ def main():
     # bulk + savepoint: one bad item must not undo a good one
     ra = L.woAppSubmitRequest("req@oswalgroup.net", payload(type="LEGAL", advancePct="0"))["woId"]
     rb = L.woAppSubmitRequest("req@oswalgroup.net", payload(type="LEGAL", advancePct="0"))["woId"]
+    for w_ in (ra, rb):
+        L.woAppAddLabour("req@oswalgroup.net", {"woId": w_, "lines": [{"labour": "Mason", "uom": "NOS", "task": "Plastering", "qty": 1, "rate": 1, "gst": 0}]})
+        L.woAppMarkEntryDone("req@oswalgroup.net", {"woId": w_})
     res = L.woAppActOnStages("abhradeep.sinha@oswalgroup.net", {"items": [
         {"woId": ra, "stageKey": "approval"}, {"woId": 9999, "stageKey": "approval"}, {"woId": rb, "stageKey": "approval"}]})["results"]
     check([x["success"] for x in res] == [True, False, True], "bulk approval: one failure does not undo the others")
