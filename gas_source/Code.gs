@@ -413,10 +413,17 @@ function woAppToRequest_(rec, user, ctx) {
 
 /* ---------------- Planned dates ---------------- */
 
-/** A Sunday moves to Monday. Later stages are calculated from the moved date, so they shift too. */
+/** Company holidays (declared list). A planned date never lands on one of these; add new years here as 'YYYY-MM-DD'. */
+var WOAPP_HOLIDAYS = ['2027-01-01', '2027-01-23', '2027-01-26', '2027-03-22', '2027-05-01', '2027-10-02', '2027-10-06', '2027-10-07', '2027-10-08', '2027-10-09', '2027-10-30', '2027-12-25'];
+
+/** A Sunday or a company holiday moves to the next working day (consecutive off days keep moving).
+ *  Later stages are calculated from the moved date, so they shift too. */
 function woAppAddDays_(date, days) {
+  var tz = Session.getScriptTimeZone();
   var d = new Date(date.getTime() + days * 86400000);
-  if (Utilities.formatDate(d, Session.getScriptTimeZone(), 'u') === '7') d = new Date(d.getTime() + 86400000);
+  while (Utilities.formatDate(d, tz, 'u') === '7' || WOAPP_HOLIDAYS.indexOf(Utilities.formatDate(d, tz, 'yyyy-MM-dd')) >= 0) {
+    d = new Date(d.getTime() + 86400000);
+  }
   return d;
 }
 

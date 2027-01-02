@@ -28,6 +28,23 @@ MATERIAL_TYPES = ["PLANNED", "NON-PLANNED"]
 VARIETIES = ["NEW WO", "AMENDMENT"]
 
 # Planned-date gaps in days
+# Company holidays (declared list). A planned date never lands on one of these; it moves to the next working day.
+# Add new years here as "YYYY-MM-DD".
+HOLIDAYS = {
+    "2027-01-01",
+    "2027-01-23",
+    "2027-01-26",
+    "2027-03-22",
+    "2027-05-01",
+    "2027-10-02",
+    "2027-10-06",
+    "2027-10-07",
+    "2027-10-08",
+    "2027-10-09",
+    "2027-10-30",
+    "2027-12-25",
+}
+
 GAP = {"DEFAULT": 1, "SB_CHECK": 2, "SENT": 2, "RETURN_SITE": 30, "RETURN_OTHER": 5}
 
 ACCESS = {"newEntry": "New Entry Permission", "cancel": "Cancel Permission", "backup": "Backup Approver"}

@@ -83,9 +83,10 @@ def upper(value):
 
 
 def add_days(date: dt.datetime, days: int) -> dt.datetime:
-    """A Sunday moves to Monday. Later stages are calculated from the moved date, so they shift too."""
+    """A Sunday or a company holiday moves to the next working day (consecutive off days keep moving).
+    Later stages are calculated from the moved date, so they shift too."""
     d = date + dt.timedelta(days=days)
-    if _local(d).isoweekday() == 7:
+    while _local(d).isoweekday() == 7 or _local(d).strftime("%Y-%m-%d") in C.HOLIDAYS:
         d = d + dt.timedelta(days=1)
     return d
 

@@ -209,8 +209,8 @@ def main():
     w = [x for x in L.woAppGetData(ADMIN, "")["requests"] if x["woId"] == 1][0]
     check(w["stages"]["finalVer"]["planned"].startswith("22-Dec-2026"), "Final Verification planned = SB check date + 1")
     check(w["stages"]["print"]["planned"].startswith("23-Dec-2026") and w["stages"]["sentSite"]["planned"].startswith("25-Dec-2026"), "print +1, sent to site +2")
-    check(w["stages"]["returned"]["planned"].startswith("25-Jan-2027") and w["stages"]["file"]["planned"].startswith("26-Jan-2027"),
-          "return = sent + 30 days (a Sunday moves to Monday), file = +1")
+    check(w["stages"]["returned"]["planned"].startswith("25-Jan-2027") and w["stages"]["file"]["planned"].startswith("27-Jan-2027"),
+          "return = sent + 30 days (a Sunday moves to Monday), file = +1 but 26-Jan is a holiday so it moves to 27-Jan")
     check(w["stages"]["sbCheck"]["delay"] == 7, "early work = positive delay (planned 28-Dec, done 21-Dec = +7)")
     check(act(ADMIN, 1, "finalVer")["success"] and act(ADMIN, 1, "advance")["success"], "final verification, then advance payment")
     for k in ("print", "sentSite", "returned"):
